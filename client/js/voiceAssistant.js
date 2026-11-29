@@ -32,10 +32,63 @@
         let state = "idle"; // idle | listening | thinking | speaking
         let interactionId = null;
         let recognition = null;
+        let playbackAudioEl = null;
         let currentAudio = null;
         let currentAudioUrl = null;
+        let currentUtterance = null;
+        let activeSpeechResolve = null;
+        let speechWatchdogInterval = null;
+        let audioUnlocked = false;
         let restartTimer = null;
         let serverTtsAvailable = true;
+
+        // 44-byte silent WAV used to unlock iOS Safari audio playback inside a user tap gesture
+        const SILENT_WAV_DATA_URI = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+
+        function ensurePlaybackAudioEl() {
+            if (!playbackAudioEl && typeof Audio !== "undefined") {
+                playbackAudioEl = new Audio();
+                playbackAudioEl.playsInline = true;
+                if (typeof playbackAudioEl.setAttribute === "function") {
+                    playbackAudioEl.setAttribute("playsinline", "");
+                    playbackAudioEl.setAttribute("webkit-playsinline", "");
+                }
+            }
+            return playbackAudioEl;
+        }
+
+        function unlockIosAudio() {
+            if (audioUnlocked || isTestEnv) return;
+            audioUnlocked = true;
+
+            // 1. Unlock persistent HTMLAudioElement for async Piper/Kokoro TTS playback on iOS Safari
+            const audioEl = ensurePlaybackAudioEl();
+            if (audioEl) {
+                try {
+                    audioEl.src = SILENT_WAV_DATA_URI;
+                    audioEl.muted = false;
+                    const playPromise = audioEl.play();
+                    if (playPromise && typeof playPromise.then === "function") {
+                        playPromise.then(() => {
+                            try {
+                                audioEl.pause();
+                                audioEl.currentTime = 0;
+                            } catch {}
+                        }).catch(() => {});
+                    }
+                } catch {}
+            }
+
+            // 2. Prime iOS Safari speechSynthesis inside the user gesture so async utterances aren't muted
+            if (typeof window !== "undefined" && window.speechSynthesis && typeof SpeechSynthesisUtterance !== "undefined") {
+                try {
+                    const primer = new SpeechSynthesisUtterance("");
+                    primer.volume = 0;
+                    primer.lang = "en-GB";
+                    window.speechSynthesis.speak(primer);
+                } catch {}
+            }
+        }
 
         function getSpeechRecognitionCtor() {
             if (typeof window === "undefined") return null;
@@ -120,6 +173,10 @@
         }
 
         function stopAudioPlayback() {
+            if (speechWatchdogInterval) {
+                clearInterval(speechWatchdogInterval);
+                speechWatchdogInterval = null;
+            }
             if (currentAudio) {
                 try {
                     currentAudio.pause();
@@ -132,10 +189,20 @@
                 URL.revokeObjectURL(currentAudioUrl);
                 currentAudioUrl = null;
             }
+            if (currentUtterance) {
+                currentUtterance.onend = null;
+                currentUtterance.onerror = null;
+                currentUtterance = null;
+            }
             if (typeof window !== "undefined" && window.speechSynthesis) {
                 try {
                     window.speechSynthesis.cancel();
                 } catch {}
+            }
+            if (activeSpeechResolve) {
+                const done = activeSpeechResolve;
+                activeSpeechResolve = null;
+                done();
             }
         }
 
@@ -175,16 +242,81 @@
                     resolve();
                     return;
                 }
-                try {
-                    window.speechSynthesis.cancel();
-                    const utterance = new SpeechSynthesisUtterance(text);
-                    utterance.lang = "en-GB";
-                    utterance.rate = 1.04;
-                    utterance.onend = () => resolve();
-                    utterance.onerror = () => resolve();
-                    window.speechSynthesis.speak(utterance);
-                } catch {
+
+                let settled = false;
+                let sawSpeaking = false;
+                const startedAt = Date.now();
+                const maxDurationMs = Math.max(8000, Math.min(45000, text.length * 140));
+
+                const finish = () => {
+                    if (settled) return;
+                    settled = true;
+                    if (speechWatchdogInterval) {
+                        clearInterval(speechWatchdogInterval);
+                        speechWatchdogInterval = null;
+                    }
+                    if (currentUtterance) {
+                        currentUtterance.onend = null;
+                        currentUtterance.onerror = null;
+                        currentUtterance = null;
+                    }
+                    if (activeSpeechResolve === finish) {
+                        activeSpeechResolve = null;
+                    }
                     resolve();
+                };
+
+                activeSpeechResolve = finish;
+
+                try {
+                    const synth = window.speechSynthesis;
+                    const startUtterance = () => {
+                        if (settled) return;
+                        const utterance = new SpeechSynthesisUtterance(text);
+                        utterance.lang = "en-GB";
+                        utterance.rate = 1.02;
+                        utterance.volume = 1;
+                        if (typeof synth.getVoices === "function") {
+                            const voices = synth.getVoices() || [];
+                            const preferred =
+                                voices.find((v) => v.lang && v.lang.toLowerCase() === "en-gb" && v.localService) ||
+                                voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("en-gb")) ||
+                                voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("en"));
+                            if (preferred) utterance.voice = preferred;
+                        }
+                        utterance.onstart = () => {
+                            sawSpeaking = true;
+                        };
+                        utterance.onend = finish;
+                        utterance.onerror = finish;
+                        // Keep a strong reference so Chromium/Safari doesn't GC the utterance before onend fires
+                        currentUtterance = utterance;
+                        if (synth.paused && typeof synth.resume === "function") {
+                            synth.resume();
+                        }
+                        synth.speak(utterance);
+                    };
+
+                    if (synth.speaking || synth.pending) {
+                        synth.cancel();
+                        // Small delay prevents iOS Safari from swallowing an utterance queued immediately after cancel()
+                        setTimeout(startUtterance, 60);
+                    } else {
+                        startUtterance();
+                    }
+
+                    // Watchdog for Chromium/Safari cases where speech finishes without firing onend
+                    speechWatchdogInterval = setInterval(() => {
+                        const elapsed = Date.now() - startedAt;
+                        if (synth.speaking) {
+                            sawSpeaking = true;
+                        }
+                        if ((sawSpeaking && !synth.speaking && !synth.pending) || (!sawSpeaking && elapsed > 2500 && !synth.speaking && !synth.pending) || elapsed > maxDurationMs) {
+                            finish();
+                        }
+                    }, 200);
+                } catch {
+                    finish();
                 }
             });
         }
@@ -194,39 +326,51 @@
             stopAudioPlayback();
             setVisualState("speaking", "Speaking...");
 
-            if (serverTtsAvailable) {
-                try {
-                    const res = await fetch("/api/voice/tts", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ text })
-                    });
-
-                    if (res.ok) {
-                        const blob = await res.blob();
-                        currentAudioUrl = URL.createObjectURL(blob);
-                        await new Promise((resolve) => {
-                            const audio = new Audio(currentAudioUrl);
-                            currentAudio = audio;
-                            audio.onended = () => resolve();
-                            audio.onerror = () => resolve();
-                            audio.play().catch(() => resolve());
+            try {
+                if (serverTtsAvailable) {
+                    try {
+                        const res = await fetch("/api/voice/tts", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ text })
                         });
-                        stopAudioPlayback();
-                        return;
-                    }
 
-                    if (res.status === 503) {
+                        if (res.ok) {
+                            const blob = await res.blob();
+                            currentAudioUrl = URL.createObjectURL(blob);
+                            const played = await new Promise((resolve) => {
+                                activeSpeechResolve = () => resolve(true);
+                                const audio = ensurePlaybackAudioEl() || new Audio();
+                                currentAudio = audio;
+                                audio.src = currentAudioUrl;
+                                audio.onended = () => resolve(true);
+                                audio.onerror = () => resolve(false);
+                                if (typeof audio.load === "function") audio.load();
+                                const playPromise = audio.play();
+                                if (playPromise && typeof playPromise.catch === "function") {
+                                    playPromise.catch(() => resolve(false));
+                                }
+                            });
+                            stopAudioPlayback();
+                            if (played) return;
+                        }
+
+                        if (res.status === 503) {
+                            serverTtsAvailable = false;
+                            if (ttsModeBadge) ttsModeBadge.textContent = "Browser Voice";
+                        }
+                    } catch {
                         serverTtsAvailable = false;
                         if (ttsModeBadge) ttsModeBadge.textContent = "Browser Voice";
                     }
-                } catch {
-                    serverTtsAvailable = false;
-                    if (ttsModeBadge) ttsModeBadge.textContent = "Browser Voice";
+                }
+
+                await speakWithBrowserFallback(text);
+            } finally {
+                if (state === "speaking") {
+                    setVisualState("idle", "");
                 }
             }
-
-            await speakWithBrowserFallback(text);
         }
 
         async function sendMessageToAssistant(messageText) {
@@ -369,6 +513,7 @@
         }
 
         function startCall() {
+            unlockIosAudio();
             if (!getSpeechRecognitionCtor()) {
                 setVisualState("idle", "Speech recognition isn't available here — use the text box below.");
                 return;
@@ -477,6 +622,7 @@
         }
         if (speakerBtn) {
             speakerBtn.addEventListener("click", () => {
+                unlockIosAudio();
                 speakerEnabled = !speakerEnabled;
                 if (!speakerEnabled) stopAudioPlayback();
                 setVisualState(state);
@@ -485,6 +631,7 @@
         if (textForm && textInput) {
             textForm.addEventListener("submit", (e) => {
                 e.preventDefault();
+                unlockIosAudio();
                 const value = textInput.value.trim();
                 if (!value) return;
                 textInput.value = "";
