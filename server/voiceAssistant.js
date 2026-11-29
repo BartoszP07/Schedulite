@@ -729,10 +729,18 @@ async function synthesizeSpeech(text) {
         throw new Error(`Piper TTS server responded with HTTP ${response.status}`);
     }
     const arrayBuf = await response.arrayBuffer();
+    const buffer = Buffer.from(arrayBuf);
+    const rawContentType = (response.headers.get("content-type") || "").toLowerCase();
+    // piper-tts 1.2.0's Flask http_server returns raw WAV bytes with default "text/html", which breaks iOS Safari <audio>
+    const isRiffWav = buffer.length >= 4 && buffer.subarray(0, 4).toString("ascii") === "RIFF";
+    const contentType = isRiffWav
+        ? "audio/wav"
+        : (rawContentType.startsWith("audio/") ? rawContentType : "audio/wav");
+
     return {
         available: true,
-        contentType: response.headers.get("content-type") || "audio/wav",
-        buffer: Buffer.from(arrayBuf)
+        contentType,
+        buffer
     };
 }
 

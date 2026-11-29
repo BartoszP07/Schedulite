@@ -58,15 +58,36 @@
         const SILENT_WAV_DATA_URI = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
 
         function ensurePlaybackAudioEl() {
-            if (!playbackAudioEl && typeof Audio !== "undefined") {
-                playbackAudioEl = new Audio();
-                playbackAudioEl.playsInline = true;
-                if (typeof playbackAudioEl.setAttribute === "function") {
-                    playbackAudioEl.setAttribute("playsinline", "");
-                    playbackAudioEl.setAttribute("webkit-playsinline", "");
+            if (!playbackAudioEl && typeof document !== "undefined") {
+                const el = document.createElement("audio");
+                el.preload = "auto";
+                el.playsInline = true;
+                el.setAttribute("playsinline", "");
+                el.setAttribute("webkit-playsinline", "");
+                el.style.display = "none";
+                if (document.body) {
+                    document.body.appendChild(el);
                 }
+                playbackAudioEl = el;
             }
             return playbackAudioEl;
+        }
+
+        function sniffAudioMimeType(arrayBuffer, headerType) {
+            const cleanHeader = String(headerType || "").toLowerCase().split(";")[0].trim();
+            if (cleanHeader.startsWith("audio/")) return cleanHeader;
+            if (arrayBuffer && arrayBuffer.byteLength >= 4) {
+                const bytes = new Uint8Array(arrayBuffer, 0, 4);
+                // "RIFF" -> WAV
+                if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46) {
+                    return "audio/wav";
+                }
+                // "OggS" -> OGG
+                if (bytes[0] === 0x4f && bytes[1] === 0x67 && bytes[2] === 0x67 && bytes[3] === 0x53) {
+                    return "audio/ogg";
+                }
+            }
+            return "audio/mpeg";
         }
 
         function getAudioContext() {
@@ -97,11 +118,11 @@
             if (isTestEnv) return;
 
             // 1. Unlock Web Audio API AudioContext inside user gesture with a 1-sample silent buffer
-            //    Do NOT immediately suspend it — on iOS Safari, calling resume() later after async fetch() fails!
+            //    Note: iOS Safari puts AudioContext into "interrupted" during mic capture, so always resume if !== "running"
             const ctx = getAudioContext();
             if (ctx) {
                 try {
-                    if (ctx.state === "suspended" && typeof ctx.resume === "function") {
+                    if (ctx.state !== "running" && typeof ctx.resume === "function") {
                         ctx.resume().catch(() => {});
                     }
                     if (!audioUnlocked && typeof ctx.createBuffer === "function") {
@@ -253,9 +274,6 @@
                     currentAudio.pause();
                     currentAudio.onended = null;
                     currentAudio.onerror = null;
-                    if (typeof currentAudio.removeAttribute === "function") {
-                        currentAudio.removeAttribute("src");
-                    }
                 } catch {}
                 currentAudio = null;
             }
@@ -474,56 +492,86 @@
                             }
                             setVisualState("speaking", "Speaking...");
 
-                            // Prefer Web Audio API (already unlocked in user gesture); set iOS audioSession to playback so it plays even on Silent mode
+                            // Set iOS audioSession to playback so audio plays cleanly (even if hardware Silent switch is on)
                             setIosAudioSessionType("playback");
-                            const ctx = getAudioContext();
+                            const mimeType = sniffAudioMimeType(arrayBuffer, res.headers.get("content-type"));
                             let played = false;
-                            if (ctx && typeof ctx.decodeAudioData === "function") {
-                                try {
-                                    if (ctx.state === "suspended" && typeof ctx.resume === "function") {
-                                        await ctx.resume();
-                                    }
-                                    if (ctx.state === "running") {
-                                        const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
-                                        if (controller && controller.signal.aborted) {
-                                            return;
-                                        }
-                                        played = await new Promise((resolve) => {
-                                            activeSpeechResolve = () => resolve(true);
-                                            const source = ctx.createBufferSource();
-                                            source.buffer = decoded;
-                                            source.connect(ctx.destination);
-                                            currentBufferSource = source;
-                                            source.onended = () => {
-                                                if (currentBufferSource === source) {
-                                                    currentBufferSource = null;
-                                                }
-                                                resolve(true);
-                                            };
-                                            source.start(0);
-                                        });
-                                    }
-                                } catch {
-                                    played = false;
-                                }
-                            }
 
-                            if (!played) {
-                                const blob = new Blob([arrayBuffer], { type: res.headers.get("content-type") || "audio/mpeg" });
+                            // On iOS Safari, prefer the unlocked DOM <audio> element first (plays through speaker even on Silent mode
+                            // and survives SpeechRecognition microphone interruptions reliably); use Web Audio API first on desktop.
+                            const tryHtmlAudio = async () => {
+                                const audio = ensurePlaybackAudioEl();
+                                if (!audio) return false;
+                                const blob = new Blob([arrayBuffer], { type: mimeType });
+                                if (currentAudioUrl && typeof URL !== "undefined" && URL.revokeObjectURL) {
+                                    URL.revokeObjectURL(currentAudioUrl);
+                                }
                                 currentAudioUrl = URL.createObjectURL(blob);
-                                played = await new Promise((resolve) => {
-                                    activeSpeechResolve = () => resolve(true);
-                                    const audio = ensurePlaybackAudioEl() || new Audio();
+                                return await new Promise((resolve) => {
+                                    let done = false;
+                                    const finish = (ok) => {
+                                        if (done) return;
+                                        done = true;
+                                        audio.onended = null;
+                                        audio.onerror = null;
+                                        resolve(ok);
+                                    };
+                                    activeSpeechResolve = () => finish(true);
                                     currentAudio = audio;
+                                    audio.muted = false;
+                                    audio.volume = 1;
+                                    audio.onended = () => finish(true);
+                                    audio.onerror = () => finish(false);
                                     audio.src = currentAudioUrl;
-                                    audio.onended = () => resolve(true);
-                                    audio.onerror = () => resolve(false);
-                                    if (typeof audio.load === "function") audio.load();
                                     const playPromise = audio.play();
                                     if (playPromise && typeof playPromise.catch === "function") {
-                                        playPromise.catch(() => resolve(false));
+                                        playPromise.catch(() => finish(false));
                                     }
                                 });
+                            };
+
+                            const tryWebAudio = async () => {
+                                const ctx = getAudioContext();
+                                if (!ctx || typeof ctx.decodeAudioData !== "function") return false;
+                                try {
+                                    if (ctx.state !== "running" && typeof ctx.resume === "function") {
+                                        await ctx.resume();
+                                    }
+                                    if (ctx.state !== "running") return false;
+                                    const decoded = await new Promise((resolve, reject) => {
+                                        const p = ctx.decodeAudioData(arrayBuffer.slice(0), resolve, reject);
+                                        if (p && typeof p.then === "function") {
+                                            p.then(resolve, reject);
+                                        }
+                                    });
+                                    if (controller && controller.signal.aborted) {
+                                        return true;
+                                    }
+                                    return await new Promise((resolve) => {
+                                        activeSpeechResolve = () => resolve(true);
+                                        const source = ctx.createBufferSource();
+                                        source.buffer = decoded;
+                                        source.connect(ctx.destination);
+                                        currentBufferSource = source;
+                                        source.onended = () => {
+                                            if (currentBufferSource === source) {
+                                                currentBufferSource = null;
+                                            }
+                                            resolve(true);
+                                        };
+                                        source.start(0);
+                                    });
+                                } catch {
+                                    return false;
+                                }
+                            };
+
+                            if (isIos) {
+                                played = await tryHtmlAudio();
+                                if (!played) played = await tryWebAudio();
+                            } else {
+                                played = await tryWebAudio();
+                                if (!played) played = await tryHtmlAudio();
                             }
 
                             stopAudioPlayback();
@@ -830,6 +878,8 @@
 
         if (fabBtn) {
             fabBtn.addEventListener("click", () => {
+                // Unlock iOS audio right when opening the drawer (before mic starts, so there's zero mic contention!)
+                unlockIosAudio();
                 if (isOpen) closePanel();
                 else openPanel();
             });
