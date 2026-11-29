@@ -1,5 +1,10 @@
 const { GoogleGenAI, Type } = require("@google/genai");
-const { db, isTestEnv, DEFAULT_WEEK_PLANNER_PREFERENCES } = require("./db");
+const {
+    db,
+    isTestEnv,
+    DEFAULT_WEEK_PLANNER_PREFERENCES,
+    getEmailCategoriesCache
+} = require("./db");
 const { getGoogleAuthState } = require("./googleAuth");
 const {
     listGoogleCalendarEvents,
@@ -24,14 +29,48 @@ const ALLOWED_PLANNER_COLOURS = [
     "#616161"  // Graphite
 ];
 
-const CATEGORY_DEFAULT_COLOURS = {
-    library_study: "#4285f4",
-    swe_home: "#8e24aa",
-    gym: "#0b8043",
-    shopping: "#f6bf26",
-    errand: "#f4511e",
-    personal: "#33b679"
+const PLANNER_CATEGORY_TO_RULE_KEY = {
+    library_study: "deadlines",
+    swe_home: "deadlines",
+    gym: "events",
+    shopping: "admin",
+    errand: "admin",
+    personal: "events"
 };
+
+function loadConfiguredColourRules() {
+    return new Promise((resolve) => {
+        db.all(`SELECT category_key, label, description, colour FROM email_categories`, [], (err, rows) => {
+            if (!err && Array.isArray(rows) && rows.length > 0) {
+                resolve(rows);
+                return;
+            }
+            resolve(getEmailCategoriesCache());
+        });
+    });
+}
+
+function formatColourRulesForPrompt(colourRules = []) {
+    const list = Array.isArray(colourRules) && colourRules.length > 0
+        ? colourRules
+        : getEmailCategoriesCache();
+
+    return list
+        .map((c) => `- "${c.colour}": ${c.label} (${c.description})`)
+        .join("\n");
+}
+
+function resolveFallbackColourForCategory(category, colourRules = []) {
+    const list = Array.isArray(colourRules) && colourRules.length > 0
+        ? colourRules
+        : getEmailCategoriesCache();
+    const targetKey = PLANNER_CATEGORY_TO_RULE_KEY[category] || "events";
+    const matched = list.find((c) => c.category_key === targetKey);
+    if (matched && ALLOWED_PLANNER_COLOURS.includes(String(matched.colour || "").toLowerCase())) {
+        return matched.colour.toLowerCase();
+    }
+    return "#4285f4";
+}
 
 const WeeklyPlanSchema = {
     type: Type.OBJECT,
@@ -493,7 +532,7 @@ function hasTimeOverlap(startMs, endMs, intervals) {
     return false;
 }
 
-function validateAndFilterPlannedBlocks(rawBlocks = [], weekWindow, fixedBusyIntervals = [], nowDate = new Date()) {
+function validateAndFilterPlannedBlocks(rawBlocks = [], weekWindow, fixedBusyIntervals = [], nowDate = new Date(), colourRules = []) {
     const validDaySet = new Set(weekWindow.days.map((d) => d.date));
     const accepted = [];
     const acceptedIntervals = [];
@@ -507,7 +546,7 @@ function validateAndFilterPlannedBlocks(rawBlocks = [], weekWindow, fixedBusyInt
         const title = String(raw.title || "").trim();
         const date = String(raw.date || "").trim();
         const startTime = String(raw.start_time || "").trim();
-        const category = CATEGORY_DEFAULT_COLOURS[raw.category] ? raw.category : "personal";
+        const category = PLANNER_CATEGORY_TO_RULE_KEY[raw.category] ? raw.category : "personal";
         const location = String(raw.location || "").trim();
 
         if (!title || !validDaySet.has(date) || !/^\d{2}:\d{2}$/.test(startTime)) {
@@ -548,7 +587,7 @@ function validateAndFilterPlannedBlocks(rawBlocks = [], weekWindow, fixedBusyInt
         const rawColour = String(raw.colour || "").trim().toLowerCase();
         const colour = ALLOWED_PLANNER_COLOURS.includes(rawColour)
             ? rawColour
-            : CATEGORY_DEFAULT_COLOURS[category];
+            : resolveFallbackColourForCategory(category, colourRules);
 
         const baseDescription = String(raw.description || "").trim();
         const description = location && !baseDescription.toLowerCase().includes(location.toLowerCase())
@@ -642,11 +681,13 @@ ${extraSection}
     `.trim();
 }
 
-async function callWeeklyPlannerModel(prompt) {
+async function callWeeklyPlannerModel(prompt, colourRules = []) {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
         throw new Error("GEMINI_API_KEY is not configured.");
     }
+
+    const rulesText = formatColourRulesForPrompt(colourRules);
 
     const config = {
         systemInstruction: `You are an expert weekly schedule planner for Schedulite.
@@ -662,13 +703,8 @@ STRICT SCHEDULING RULES:
    - Include practical weekly essentials like grocery shopping (~1 hr, off-peak) and reasonable meal prep / life admin if they fit cleanly without overcrowding.
 4. Incorporate the user's Uncompleted To-Do Tasks (prioritizing [PINNED] tasks) and any Extra Things User Wants Scheduled This Week.
 5. Keep the schedule realistic and sustainable: do not pack every single free hour wall-to-wall; leave breathing room for meals, rest, and sleep.
-6. Use consistent, distinct colours from the allowed palette:
-   - Library study: "#4285f4" (Blue)
-   - Software Engineering at home: "#8e24aa" (Grape)
-   - Gym: "#0b8043" (Basil)
-   - Shopping: "#f6bf26" (Banana)
-   - Errands / admin: "#f4511e" (Tangerine)
-   - Personal / other: "#33b679" (Sage)`.trim(),
+6. For colour, choose strictly based on the user's configured category colour rules below (unless the user's Standing Scheduling Rules explicitly specify a different colour for a particular activity):
+${rulesText}`.trim(),
         responseMimeType: "application/json",
         responseJsonSchema: WeeklyPlanSchema
     };
@@ -812,11 +848,13 @@ async function generateWeeklyPlan(options = {}) {
             customInstructions
         });
 
+        const colourRules = await loadConfiguredColourRules();
+
         const modelFn = typeof options.modelCallOverride === "function"
             ? options.modelCallOverride
             : callWeeklyPlannerModel;
 
-        const planResult = await modelFn(prompt);
+        const planResult = await modelFn(prompt, colourRules);
         if (!planResult || !Array.isArray(planResult.blocks)) {
             return {
                 success: false,
@@ -829,7 +867,8 @@ async function generateWeeklyPlan(options = {}) {
             planResult.blocks,
             weekWindow,
             fixedBusyIntervals,
-            nowDate
+            nowDate,
+            colourRules
         );
 
         // 6. Replace previous planner blocks for this target week
@@ -985,6 +1024,8 @@ module.exports = {
     hasTimeOverlap,
     validateAndFilterPlannedBlocks,
     buildWeeklyPlannerPrompt,
+    loadConfiguredColourRules,
+    formatColourRulesForPrompt,
     clearPlannedWeek,
     generateWeeklyPlan
 };

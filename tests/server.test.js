@@ -1098,6 +1098,48 @@ describe("Schedulite Server — Unit & API Tests", () => {
                 markGoogleTokenExpired();
             }
         });
+
+        test("generateWeeklyPlan passes configured ⚙️ Rules colour mappings to the planner and uses them for fallbacks", async () => {
+            // Update 'deadlines' rule colour to Grape (#8e24aa) via the existing Rules endpoint
+            const updateRes = await requestApp(server, "PUT", "/api/email-categories", {
+                categories: [{ category_key: "deadlines", colour: "#8e24aa" }]
+            });
+            expect(updateRes.status).toBe(200);
+
+            let receivedColourRules = null;
+            const refDate = new Date(2026, 10, 29, 12, 0, 0);
+
+            const planRes = await generateWeeklyPlan({
+                weekMode: "coming",
+                nowDate: refDate,
+                modelCallOverride: async (_prompt, colourRules) => {
+                    receivedColourRules = colourRules;
+                    return {
+                        summary: "Uses configured category colours.",
+                        blocks: [
+                            {
+                                title: "AI Coursework",
+                                location: "Bill Bryson Library",
+                                category: "library_study",
+                                description: "Work on portfolio",
+                                priority: "High",
+                                date: "2026-11-30",
+                                start_time: "14:00",
+                                duration: "2",
+                                // Invalid colour triggers fallback to user's configured 'deadlines' colour
+                                colour: "not-a-hex"
+                            }
+                        ]
+                    };
+                }
+            });
+
+            expect(planRes.success).toBe(true);
+            expect(Array.isArray(receivedColourRules)).toBe(true);
+            const deadlinesRule = receivedColourRules.find((r) => r.category_key === "deadlines");
+            expect(deadlinesRule.colour).toBe("#8e24aa");
+            expect(planRes.tasks[0].colour).toBe("#8e24aa");
+        });
     });
 });
 
