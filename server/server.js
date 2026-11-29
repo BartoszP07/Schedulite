@@ -23,6 +23,7 @@ const {
 const {
     getGoogleCalendarColorId,
     buildCalendarEventResource,
+    listGoogleCalendarEvents,
     syncAllUnsyncedTasks
 } = require("./googleCalendar");
 const {
@@ -43,14 +44,31 @@ const {
     updateAutoSyncTimer
 } = require("./emailSync");
 
+const {
+    getWeekWindow,
+    buildFixedBusyIntervals,
+    validateAndFilterPlannedBlocks,
+    buildWeeklyPlannerPrompt,
+    clearPlannedWeek,
+    generateWeeklyPlan,
+    getAutoPlanSettings,
+    saveAutoPlanSettings,
+    computeNextAutoPlanRun,
+    shouldTriggerAutoPlan,
+    checkAndRunAutoPlan,
+    startAutoPlannerTimer
+} = require("./weekPlanner");
+
 const tasksRouter = require("./routes/tasks");
 const dayTasksRouter = require("./routes/dayTasks");
 const googleRouter = require("./routes/google");
+const plannerRouter = require("./routes/planner");
 
 // Initialise SQLite schema and kick off saved OAuth + auto-sync setup
 initDatabase({
     onGoogleTokensReady: () => loadSavedTokensFromDb(syncAllUnsyncedTasks),
-    onAutoSyncSettingLoaded: (intervalMins) => updateAutoSyncTimer(intervalMins)
+    onAutoSyncSettingLoaded: (intervalMins) => updateAutoSyncTimer(intervalMins),
+    onPlannerSettingsReady: () => startAutoPlannerTimer()
 });
 
 // Create Express app and mount middleware + route modules
@@ -61,6 +79,7 @@ app.use(express.json());
 app.use(tasksRouter);
 app.use(dayTasksRouter);
 app.use(googleRouter);
+app.use(plannerRouter);
 
 const SERVER_PORT = process.env.SERVER_PORT;
 
@@ -79,6 +98,7 @@ module.exports = {
     decryptTokens,
     getGoogleCalendarColorId,
     buildCalendarEventResource,
+    listGoogleCalendarEvents,
     saveTokensToDb,
     isGoogleAuthError,
     markGoogleTokenExpired,
@@ -98,5 +118,16 @@ module.exports = {
     DEFAULT_EMAIL_CATEGORIES,
     updateAutoSyncTimer,
     refreshEmailCategoriesCache,
-    emailCategoriesCache
+    emailCategoriesCache,
+    getWeekWindow,
+    buildFixedBusyIntervals,
+    validateAndFilterPlannedBlocks,
+    buildWeeklyPlannerPrompt,
+    clearPlannedWeek,
+    generateWeeklyPlan,
+    getAutoPlanSettings,
+    saveAutoPlanSettings,
+    computeNextAutoPlanRun,
+    shouldTriggerAutoPlan,
+    checkAndRunAutoPlan
 };

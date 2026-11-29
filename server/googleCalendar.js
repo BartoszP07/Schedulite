@@ -65,7 +65,7 @@ function buildCalendarEventResource(task) {
     const validStart = !Number.isNaN(startDate.getTime()) ? startDate : new Date();
     const endDate = new Date(validStart.getTime() + durationHours * 60 * 60 * 1000);
 
-    return {
+    const resource = {
         summary: task.title,
         description: `${task.description || ""}\n\nPriority: ${task.priority || "Low"}\nStart Time: ${startTimeStr}\nDuration: ${task.duration} hours`.trim(),
         colorId: getGoogleCalendarColorId(task.colour, task.priority),
@@ -77,10 +77,68 @@ function buildCalendarEventResource(task) {
         },
         extendedProperties: {
             private: {
-                scheduliteTaskId: String(task.id)
+                scheduliteTaskId: String(task.id),
+                scheduliteSource: task.is_planner_task ? "week-planner" : "manual"
             }
         }
     };
+
+    if (task.location && typeof task.location === "string" && task.location.trim()) {
+        resource.location = task.location.trim();
+    }
+
+    return resource;
+}
+
+async function listGoogleCalendarEvents(timeMinIso, timeMaxIso) {
+    if (!getGoogleAuthState().isGoogleConnected) {
+        return { connected: false, expired: false, events: [] };
+    }
+
+    try {
+        const response = await calendar.events.list({
+            calendarId: "primary",
+            timeMin: timeMinIso,
+            timeMax: timeMaxIso,
+            singleEvents: true,
+            orderBy: "startTime",
+            maxResults: 250
+        });
+
+        const rawItems = Array.isArray(response?.data?.items) ? response.data.items : [];
+        const events = rawItems
+            .filter((item) => item && item.status !== "cancelled")
+            .map((item) => {
+                const startDateTime = item.start?.dateTime || "";
+                const startDateOnly = item.start?.date || "";
+                const endDateTime = item.end?.dateTime || "";
+                const endDateOnly = item.end?.date || "";
+                const privateProps = item.extendedProperties?.private || {};
+
+                return {
+                    id: item.id || "",
+                    summary: item.summary || "(Busy)",
+                    description: item.description || "",
+                    location: item.location || "",
+                    start: startDateTime || startDateOnly,
+                    end: endDateTime || endDateOnly,
+                    isAllDay: Boolean(startDateOnly && !startDateTime),
+                    scheduliteTaskId: privateProps.scheduliteTaskId || null,
+                    scheduliteSource: privateProps.scheduliteSource || null
+                };
+            });
+
+        return { connected: true, expired: false, events };
+    } catch (error) {
+        if (isGoogleAuthError(error)) {
+            markGoogleTokenExpired();
+            console.warn("Google Calendar token expired or revoked while listing events.");
+            return { connected: false, expired: true, events: [], error: error.message };
+        }
+
+        console.error("Error listing Google Calendar events:", error.message);
+        return { connected: true, expired: false, events: [], error: error.message };
+    }
 }
 
 async function syncTaskWithGoogleCalendar(taskId) {
@@ -200,6 +258,7 @@ module.exports = {
     hexToRgb,
     getGoogleCalendarColorId,
     buildCalendarEventResource,
+    listGoogleCalendarEvents,
     syncTaskWithGoogleCalendar,
     deleteGoogleCalendarEvent,
     syncAllUnsyncedTasks

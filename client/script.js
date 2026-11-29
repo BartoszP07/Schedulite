@@ -6,6 +6,7 @@ const browserModules = typeof window !== "undefined" ? (window.ScheduliteModules
 
 const utils = isCommonJs ? require("./js/utils") : browserModules.utils;
 const { initTasks } = isCommonJs ? require("./js/tasks") : browserModules.tasks;
+const { initWeekPlanner } = isCommonJs ? require("./js/weekPlanner") : browserModules.weekPlanner;
 const { initGoogleSync } = isCommonJs ? require("./js/googleSync") : browserModules.googleSync;
 const { initDayTasks } = isCommonJs ? require("./js/dayTasks") : browserModules.dayTasks;
 const { initTheme } = isCommonJs ? require("./js/theme") : browserModules.theme;
@@ -25,6 +26,11 @@ tasksApi = initTasks({
 googleSyncApi = initGoogleSync({
     utils,
     onTasksSynced: () => tasksApi.loadTasksFromServer()
+});
+
+const weekPlannerApi = initWeekPlanner({
+    utils,
+    onPlanApplied: () => tasksApi.loadTasksFromServer()
 });
 
 const dayTasksApi = initDayTasks({
@@ -63,6 +69,9 @@ if (isCommonJs) {
         renderDayTasks: dayTasksApi.renderDayTasks,
         applyTheme: themeApi.applyTheme,
         toggleTheme: themeApi.toggleTheme,
-        setDayTasksState: dayTasksApi.setDayTasksState
+        setDayTasksState: dayTasksApi.setDayTasksState,
+        computeLocalWeekRange: weekPlannerApi.computeLocalWeekRange,
+        toggleRulesPanel: weekPlannerApi.toggleRulesPanel,
+        handleRescheduleWeek: weekPlannerApi.handleRescheduleWeek
     };
 }

@@ -19,7 +19,14 @@ const {
     findMatchingExistingTask,
     mergeTaskUpdate,
     formatExistingTasksForPrompt,
-    applyEmailTaskDecision
+    applyEmailTaskDecision,
+    getWeekWindow,
+    buildFixedBusyIntervals,
+    validateAndFilterPlannedBlocks,
+    clearPlannedWeek,
+    generateWeeklyPlan,
+    shouldTriggerAutoPlan,
+    checkAndRunAutoPlan
 } = require("../server/server");
 
 // Helper to make HTTP requests against the Express app without extra dependencies
@@ -698,6 +705,276 @@ describe("Schedulite Server — Unit & API Tests", () => {
             );
             expect(promptText).toContain("ID 7 [SAME EMAIL THREAD]");
             expect(promptText).toContain("Amazon: Keyboard Delivery");
+        });
+    });
+
+    describe("AI Week Planner Engine & API", () => {
+        test("getWeekWindow calculates coming, current, and next7 week boundaries accurately", () => {
+            // Sunday, 29 Nov 2026
+            const sundayRef = new Date(2026, 10, 29, 15, 0, 0);
+
+            const coming = getWeekWindow("coming", sundayRef);
+            expect(coming.startDate).toBe("2026-11-30");
+            expect(coming.endDate).toBe("2026-12-06");
+            expect(coming.days).toHaveLength(7);
+
+            const current = getWeekWindow("current", sundayRef);
+            expect(current.startDate).toBe("2026-11-23");
+            expect(current.endDate).toBe("2026-11-29");
+            expect(current.effectiveStartDate).toBe("2026-11-29");
+            expect(current.days).toHaveLength(1);
+
+            const next7 = getWeekWindow("next7", sundayRef);
+            expect(next7.startDate).toBe("2026-11-29");
+            expect(next7.endDate).toBe("2026-12-05");
+            expect(next7.days).toHaveLength(7);
+        });
+
+        test("buildFixedBusyIntervals excludes previous week-planner events and preserves fixed calendar events", () => {
+            const refDate = new Date(2026, 10, 29, 12, 0, 0);
+            const weekWindow = getWeekWindow("coming", refDate);
+
+            const calendarEvents = [
+                {
+                    id: "evt-lecture-1",
+                    summary: "COMP2261 AI Lecture",
+                    location: "MCS Building",
+                    start: "2026-11-30T10:00:00",
+                    end: "2026-11-30T11:00:00",
+                    isAllDay: false,
+                    scheduliteTaskId: null,
+                    scheduliteSource: null
+                },
+                {
+                    id: "evt-old-plan-1",
+                    summary: "Old Planned Gym",
+                    location: "Gym",
+                    start: "2026-11-30T21:00:00",
+                    end: "2026-11-30T22:00:00",
+                    isAllDay: false,
+                    scheduliteTaskId: "99",
+                    scheduliteSource: "week-planner"
+                }
+            ];
+
+            const busy = buildFixedBusyIntervals(calendarEvents, [], weekWindow);
+            expect(busy).toHaveLength(1);
+            expect(busy[0].title).toBe("COMP2261 AI Lecture");
+            expect(busy[0].date).toBe("2026-11-30");
+        });
+
+        test("validateAndFilterPlannedBlocks drops overlapping blocks and preserves location metadata", () => {
+            const refDate = new Date(2026, 10, 29, 12, 0, 0);
+            const weekWindow = getWeekWindow("coming", refDate);
+            const lectureStart = new Date("2026-11-30T10:00:00").getTime();
+            const lectureEnd = new Date("2026-11-30T11:00:00").getTime();
+
+            const fixedBusy = [
+                { title: "Lecture", date: "2026-11-30", isAllDay: false, startMs: lectureStart, endMs: lectureEnd }
+            ];
+
+            const rawBlocks = [
+                {
+                    title: "Overlapping Study",
+                    location: "Bill Bryson Library",
+                    category: "library_study",
+                    description: "Should be dropped",
+                    priority: "High",
+                    date: "2026-11-30",
+                    start_time: "10:30",
+                    duration: "1",
+                    colour: "#4285f4"
+                },
+                {
+                    title: "SWE Project Work",
+                    location: "Home",
+                    category: "swe_home",
+                    description: "Work on requirements and coding",
+                    priority: "High",
+                    date: "2026-11-30",
+                    start_time: "14:00",
+                    duration: "2",
+                    colour: "#8e24aa"
+                },
+                {
+                    title: "Gym Session",
+                    location: "Gym",
+                    category: "gym",
+                    description: "Push day workout",
+                    priority: "Medium",
+                    date: "2026-11-30",
+                    start_time: "21:30",
+                    duration: "1",
+                    colour: "#0b8043"
+                }
+            ];
+
+            const result = validateAndFilterPlannedBlocks(rawBlocks, weekWindow, fixedBusy, refDate);
+            expect(result.skippedConflicts).toBe(1);
+            expect(result.blocks).toHaveLength(2);
+            expect(result.blocks[0].description).toContain("Location: Home");
+            expect(result.blocks[1].start_time).toBe("21:30");
+            expect(result.blocks[1].duration).toBe("1");
+        });
+
+        test("generateWeeklyPlan creates planned blocks and replaces old planned blocks without removing manual tasks", async () => {
+            const refDate = new Date(2026, 10, 29, 12, 0, 0);
+
+            // Seed one manual task and one previous planned task in the coming week
+            await new Promise((resolve, reject) => {
+                db.serialize(() => {
+                    db.run(
+                        `INSERT INTO tasks (title, description, priority, deadline, start_time, duration, colour, is_planner_task)
+                         VALUES ('Manual Lecture Prep', 'Keep me', 'High', '2026-11-30', '10:00', '1', '#d50000', 0)`
+                    );
+                    db.run(
+                        `INSERT INTO tasks (title, description, priority, deadline, start_time, duration, colour, is_planner_task, planner_week_key)
+                         VALUES ('Old Planned Block', 'Replace me', 'Low', '2026-12-01', '15:00', '1', '#4285f4', 1, '2026-11-30_2026-12-06')`,
+                        (err) => (err ? reject(err) : resolve())
+                    );
+                });
+            });
+
+            const mockModel = async () => ({
+                summary: "Planned library study, SWE at home, and late-evening gym.",
+                blocks: [
+                    {
+                        title: "AI Coursework Study",
+                        location: "Bill Bryson Library",
+                        category: "library_study",
+                        description: "Complete P7 notebook",
+                        priority: "High",
+                        date: "2026-11-30",
+                        start_time: "13:00",
+                        duration: "2",
+                        colour: "#4285f4"
+                    },
+                    {
+                        title: "Gym Session",
+                        location: "Gym",
+                        category: "gym",
+                        description: "Late evening off-peak session",
+                        priority: "Medium",
+                        date: "2026-12-01",
+                        start_time: "21:15",
+                        duration: "1",
+                        colour: "#0b8043"
+                    }
+                ]
+            });
+
+            const planRes = await generateWeeklyPlan({
+                weekMode: "coming",
+                nowDate: refDate,
+                customInstructions: "Prioritize AI coursework",
+                modelCallOverride: mockModel
+            });
+
+            expect(planRes.success).toBe(true);
+            expect(planRes.replacedCount).toBe(1);
+            expect(planRes.createdCount).toBe(2);
+
+            const allTasks = await new Promise((resolve, reject) => {
+                db.all(`SELECT * FROM tasks ORDER BY id ASC`, [], (err, rows) => (err ? reject(err) : resolve(rows)));
+            });
+
+            // 1 preserved manual task + 2 new planned tasks
+            expect(allTasks).toHaveLength(3);
+            expect(allTasks.some((t) => t.title === "Manual Lecture Prep" && t.is_planner_task === 0)).toBe(true);
+            expect(allTasks.some((t) => t.title === "Old Planned Block")).toBe(false);
+            expect(allTasks.filter((t) => t.is_planner_task === 1)).toHaveLength(2);
+
+            // Clearing planned week removes only planner tasks
+            const clearRes = await clearPlannedWeek("coming", refDate);
+            expect(clearRes.success).toBe(true);
+            expect(clearRes.removedCount).toBe(2);
+
+            const remainingTasks = await new Promise((resolve, reject) => {
+                db.all(`SELECT * FROM tasks`, [], (err, rows) => (err ? reject(err) : resolve(rows)));
+            });
+            expect(remainingTasks).toHaveLength(1);
+            expect(remainingTasks[0].title).toBe("Manual Lecture Prep");
+        });
+
+        test("GET and PUT /api/planner/preferences persist custom scheduling rules", async () => {
+            const getInitial = await requestApp(server, "GET", "/api/planner/preferences");
+            expect(getInitial.status).toBe(200);
+            expect(getInitial.body.preferences).toContain("Bill Bryson Library");
+            expect(getInitial.body.preferences).toContain("21:00-22:00");
+
+            const customRules = "- Library for coursework\n- Home for SWE\n- Gym at 21:30 for 1hr\n- Laundry Sunday";
+            const putRes = await requestApp(server, "PUT", "/api/planner/preferences", {
+                preferences: customRules
+            });
+            expect(putRes.status).toBe(200);
+            expect(putRes.body.success).toBe(true);
+
+            const getAfter = await requestApp(server, "GET", "/api/planner/preferences");
+            expect(getAfter.status).toBe(200);
+            expect(getAfter.body.preferences).toBe(customRules);
+        });
+
+        test("auto-planner triggers on Sunday night once per coming week and persists autoPlan settings", async () => {
+            // Default autoPlan is Sunday 20:00
+            const initial = await requestApp(server, "GET", "/api/planner/preferences");
+            expect(initial.status).toBe(200);
+            expect(initial.body.autoPlan.enabled).toBe(true);
+            expect(initial.body.autoPlan.dayOfWeek).toBe(0);
+            expect(initial.body.autoPlan.time).toBe("20:00");
+
+            // Before 20:00 on Sunday 29 Nov 2026 -> should NOT trigger
+            const sundayAfternoon = new Date(2026, 10, 29, 17, 30, 0);
+            const beforeRes = shouldTriggerAutoPlan(
+                { enabled: true, dayOfWeek: 0, time: "20:00", lastAutoWeekKey: "" },
+                sundayAfternoon
+            );
+            expect(beforeRes.shouldRun).toBe(false);
+            expect(beforeRes.reason).toBe("before_time");
+
+            // At 20:05 on Sunday 29 Nov 2026 -> SHOULD trigger once for coming week (2026-11-30_2026-12-06)
+            const sundayNight = new Date(2026, 10, 29, 20, 5, 0);
+            const mockModel = async () => ({
+                summary: "Auto-planned Sunday night schedule.",
+                blocks: [
+                    {
+                        title: "Library Study",
+                        location: "Bill Bryson Library",
+                        category: "library_study",
+                        description: "Auto-scheduled study",
+                        priority: "High",
+                        date: "2026-11-30",
+                        start_time: "14:00",
+                        duration: "2",
+                        colour: "#4285f4"
+                    }
+                ]
+            });
+
+            const firstRun = await checkAndRunAutoPlan({
+                nowDate: sundayNight,
+                allowOffline: true,
+                modelCallOverride: mockModel
+            });
+            expect(firstRun.triggered).toBe(true);
+            expect(firstRun.result.createdCount).toBe(1);
+
+            // Second tick 1 minute later -> must NOT re-trigger for the same week
+            const secondRun = await checkAndRunAutoPlan({
+                nowDate: new Date(2026, 10, 29, 20, 6, 0),
+                allowOffline: true,
+                modelCallOverride: mockModel
+            });
+            expect(secondRun.triggered).toBe(false);
+            expect(secondRun.reason).toBe("already_ran");
+
+            // Updating autoPlan schedule via PUT /api/planner/preferences
+            const putAuto = await requestApp(server, "PUT", "/api/planner/preferences", {
+                autoPlan: { enabled: false, dayOfWeek: 6, time: "21:30" }
+            });
+            expect(putAuto.status).toBe(200);
+            expect(putAuto.body.autoPlan.enabled).toBe(false);
+            expect(putAuto.body.autoPlan.dayOfWeek).toBe(6);
+            expect(putAuto.body.autoPlan.time).toBe("21:30");
         });
     });
 });

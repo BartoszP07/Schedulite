@@ -205,6 +205,11 @@ button.valid-task-input{
     background-color: var(--high-priority-colour);
 }
 
+.deadline-badge.in-progress-badge {
+    background-color: #4285f4;
+    color: #ffffff;
+}
+
 .deadline-badge.today-badge {
     background-color: var(--medium-priority-colour);
 }

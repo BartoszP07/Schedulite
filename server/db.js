@@ -21,6 +21,15 @@ const DEFAULT_EMAIL_CATEGORIES = [
 
 const emailCategoriesCache = [...DEFAULT_EMAIL_CATEGORIES];
 
+// Default weekly planner rules pre-populated for first-time use (editable in UI)
+const DEFAULT_WEEK_PLANNER_PREFERENCES = [
+    "- School work, coursework, labs, and revision: schedule at Bill Bryson Library.",
+    "- Software Engineering school work (e.g. COMP2281 / Software Engineering project): schedule at home.",
+    "- Gym: 1 hour sessions (3-4x per week), off-peak only. Prefer arriving around 21:00-22:00 (arrival time, not leave time), or early morning (06:30-08:00) if late evening is busy.",
+    "- Practical weekly routines: fit in grocery shopping (~1 hr, off-peak) and light meal prep / life admin around university lectures.",
+    "- Leave at least 15-30 minutes travel/buffer between lectures, library, home, and gym, and never double-book over existing Google Calendar events."
+].join("\n");
+
 function refreshEmailCategoriesCache() {
     db.all(`SELECT category_key, label, description, colour FROM email_categories`, [], (err, rows) => {
         if (!err && Array.isArray(rows) && rows.length > 0) {
@@ -52,7 +61,7 @@ function formatDayTask(row) {
     };
 }
 
-function initDatabase({ onGoogleTokensReady, onAutoSyncSettingLoaded } = {}) {
+function initDatabase({ onGoogleTokensReady, onAutoSyncSettingLoaded, onPlannerSettingsReady } = {}) {
     db.serialize(() => {
         db.run(`CREATE TABLE IF NOT EXISTS tasks (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -95,8 +104,10 @@ function initDatabase({ onGoogleTokensReady, onAutoSyncSettingLoaded } = {}) {
             processed_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )`);
 
-        // Ensure tasks table has source_email_id column
+        // Ensure tasks table has source_email_id and week planner columns
         db.run(`ALTER TABLE tasks ADD COLUMN source_email_id TEXT`, () => {});
+        db.run(`ALTER TABLE tasks ADD COLUMN is_planner_task INTEGER DEFAULT 0`, () => {});
+        db.run(`ALTER TABLE tasks ADD COLUMN planner_week_key TEXT DEFAULT ''`, () => {});
 
         // Table for Quick Tasks (general checklist notepad)
         db.run(`CREATE TABLE IF NOT EXISTS day_tasks (
@@ -142,6 +153,19 @@ function initDatabase({ onGoogleTokensReady, onAutoSyncSettingLoaded } = {}) {
                     }
                 });
             });
+            db.run(
+                `INSERT OR IGNORE INTO app_settings (key, value) VALUES ('week_planner_preferences', ?)`,
+                [DEFAULT_WEEK_PLANNER_PREFERENCES]
+            );
+            db.run(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('week_planner_auto_enabled', '1')`);
+            db.run(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('week_planner_auto_day', '0')`);
+            db.run(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('week_planner_auto_time', '20:00')`);
+            db.run(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('week_planner_last_auto_week', '')`);
+            db.run(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('week_planner_last_auto_run_at', '')`, () => {
+                if (typeof onPlannerSettingsReady === "function") {
+                    onPlannerSettingsReady();
+                }
+            });
         });
     });
 }
@@ -150,6 +174,7 @@ module.exports = {
     db,
     isTestEnv,
     DEFAULT_EMAIL_CATEGORIES,
+    DEFAULT_WEEK_PLANNER_PREFERENCES,
     emailCategoriesCache,
     getEmailCategoriesCache,
     refreshEmailCategoriesCache,

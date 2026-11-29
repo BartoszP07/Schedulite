@@ -1,0 +1,220 @@
+/* Week Planner Section */
+#week-planner-div {
+    flex-direction: column;
+    gap: 0.9rem;
+}
+
+#planner-controls-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    width: 100%;
+}
+
+#planner-week-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+}
+
+#planner-week-select {
+    width: auto;
+    min-width: 13.5rem;
+    cursor: pointer;
+    font-weight: 600;
+}
+
+#planner-date-range {
+    font-size: 0.92rem;
+    font-weight: 700;
+    padding: 0.3rem 0.75rem;
+    border: var(--border-width) solid var(--border-colour);
+    border-radius: 2rem;
+    background-color: var(--task-background-colour);
+    white-space: nowrap;
+}
+
+.planner-auto-badge {
+    font-size: 0.84rem;
+    font-weight: 700;
+    padding: 0.28rem 0.7rem;
+    border: var(--border-width) solid var(--border-colour);
+    border-radius: 2rem;
+    background-color: var(--low-priority-colour);
+    color: var(--badge-text-colour);
+    white-space: nowrap;
+}
+
+.planner-auto-badge.auto-disabled {
+    background-color: var(--task-background-colour);
+    color: var(--text-colour);
+    opacity: 0.75;
+}
+
+#planner-auto-schedule-box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding-bottom: 0.75rem;
+    border-bottom: 1.5px dashed var(--dashed-border-colour);
+}
+
+.planner-auto-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-weight: 700;
+    font-size: 0.95rem;
+    cursor: pointer;
+}
+
+.planner-auto-toggle input[type="checkbox"] {
+    width: 1.1rem;
+    height: 1.1rem;
+    accent-color: var(--valid-task-colour);
+    cursor: pointer;
+}
+
+#planner-auto-inputs {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+
+#planner-auto-day {
+    width: auto;
+    min-width: 9rem;
+    cursor: pointer;
+}
+
+#planner-auto-time {
+    width: auto;
+    min-width: 8rem;
+}
+
+.planner-auto-meta {
+    font-size: 0.84rem;
+    opacity: 0.8;
+}
+
+#planner-action-buttons {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+#reschedule-week-btn {
+    background-color: var(--low-priority-colour);
+    color: var(--badge-text-colour);
+    font-weight: 800;
+    padding: 0.5rem 1.2rem;
+}
+
+#reschedule-week-btn.is-planning {
+    opacity: 0.75;
+    cursor: wait;
+}
+
+#toggle-planner-rules-btn {
+    padding: 0.5rem 0.95rem;
+    font-size: 0.92rem;
+}
+
+#clear-week-plan-btn {
+    padding: 0.5rem 0.95rem;
+    font-size: 0.92rem;
+    background-color: var(--delete-button-colour);
+    color: var(--badge-text-colour);
+}
+
+.planner-textarea {
+    height: auto;
+    min-height: 3.6rem;
+    resize: vertical;
+    line-height: 1.4;
+    padding: 0.6rem 0.8rem;
+}
+
+#planner-rules-panel {
+    width: 100%;
+    padding: 0.9rem 1rem;
+    border: var(--border-width) dashed var(--dashed-border-colour);
+    border-radius: var(--input-border-rad);
+    background-color: var(--task-background-colour);
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+}
+
+#planner-preferences-inp {
+    min-height: 7.5rem;
+    font-size: 0.95rem;
+}
+
+#planner-rules-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
+
+#save-planner-rules-btn {
+    background-color: var(--low-priority-colour);
+    color: var(--badge-text-colour);
+    font-weight: 700;
+    padding: 0.4rem 0.95rem;
+    font-size: 0.9rem;
+}
+
+#reset-planner-rules-btn {
+    padding: 0.4rem 0.9rem;
+    font-size: 0.9rem;
+}
+
+.planner-status-bar {
+    width: 100%;
+    padding: 0.6rem 0.9rem;
+    border: var(--border-width) solid var(--border-colour);
+    border-radius: 0.75rem;
+    font-size: 0.92rem;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.planner-status-bar.status-info {
+    background-color: var(--task-background-colour);
+}
+
+.planner-status-bar.status-success {
+    background-color: var(--low-priority-colour);
+    color: var(--badge-text-colour);
+}
+
+.planner-status-bar.status-warning {
+    background-color: var(--medium-priority-colour);
+    color: var(--badge-text-colour);
+}
+
+.planner-status-bar.status-error {
+    background-color: var(--high-priority-colour);
+    color: var(--badge-text-colour);
+}
+
+/* Badge shown on auto-planned tasks in the Scheduled Tasks list */
+.planned-task-badge {
+    display: inline-block;
+    padding: 0.08rem 0.45rem;
+    margin-right: 0.4rem;
+    border: 1.5px solid var(--border-colour);
+    border-radius: 0.85rem;
+    font-size: 0.74rem;
+    font-weight: 800;
+    background-color: var(--task-background-colour);
+    color: var(--text-colour);
+    vertical-align: middle;
+}

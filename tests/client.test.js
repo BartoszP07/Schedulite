@@ -69,6 +69,38 @@ describe("Schedulite Frontend — UI, Validation, Sorting & Edit Tests", () => {
                 className: "countdown-badge"
             });
         });
+
+        test("shows In Progress while within start_time + duration, and Overdue only after it ends", () => {
+            const now = new Date();
+            const formatHHMM = (d) =>
+                `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+
+            // Started 30 minutes ago, lasts 2 hours -> In Progress
+            const startedRecently = new Date(now.getTime() - 30 * 60 * 1000);
+            expect(
+                clientModule.getDeadlineBadgeInfo(
+                    clientModule.getLocalDateString(startedRecently),
+                    formatHHMM(startedRecently),
+                    "2"
+                )
+            ).toEqual({
+                text: "In Progress",
+                className: "in-progress-badge"
+            });
+
+            // Started 2 hours ago, lasted 1 hour -> Overdue
+            const finishedEarlier = new Date(now.getTime() - 2 * 60 * 60 * 1000);
+            expect(
+                clientModule.getDeadlineBadgeInfo(
+                    clientModule.getLocalDateString(finishedEarlier),
+                    formatHHMM(finishedEarlier),
+                    "1"
+                )
+            ).toEqual({
+                text: "Overdue",
+                className: "overdue-badge"
+            });
+        });
     });
 
     describe("Live Input Validation & Schedule Button State", () => {
@@ -259,6 +291,80 @@ describe("Schedulite Frontend — UI, Validation, Sorting & Edit Tests", () => {
             expect(document.body.classList.contains("dark-mode")).toBe(false);
             expect(themeBtn.textContent).toContain("Dark");
             expect(localStorage.getItem("schedulite_theme")).toBe("light");
+        });
+    });
+
+    describe("Week Planner UI & Controls", () => {
+        test("toggles the saved scheduling rules panel and computes week ranges", () => {
+            const rulesPanel = document.getElementById("planner-rules-panel");
+            const toggleBtn = document.getElementById("toggle-planner-rules-btn");
+
+            expect(rulesPanel.classList.contains("hidden-btn")).toBe(true);
+            clientModule.toggleRulesPanel();
+            expect(rulesPanel.classList.contains("hidden-btn")).toBe(false);
+            expect(toggleBtn.getAttribute("aria-expanded")).toBe("true");
+
+            const range = clientModule.computeLocalWeekRange("coming", new Date(2026, 10, 29));
+            expect(range).toEqual({ startDate: "2026-11-30", endDate: "2026-12-06" });
+        });
+
+        test("renders Planned badge on planned tasks and filters by Planned pill", () => {
+            const holder = document.getElementById("task-holder-div");
+            const manualArticle = clientModule.createTaskArticleElement({
+                id: 10,
+                title: "Manual Task",
+                description: "Desc",
+                priority: "High",
+                deadline: "2026-12-01",
+                start_time: "09:00",
+                duration: "1",
+                colour: "#d50000",
+                is_planner_task: false
+            });
+            const plannedArticle = clientModule.createTaskArticleElement({
+                id: 11,
+                title: "Gym Session",
+                description: "Location: Gym",
+                priority: "Medium",
+                deadline: "2026-12-01",
+                start_time: "21:30",
+                duration: "1",
+                colour: "#0b8043",
+                is_planner_task: true
+            });
+
+            holder.appendChild(manualArticle);
+            holder.appendChild(plannedArticle);
+
+            expect(plannedArticle.querySelector(".planned-task-badge")?.textContent).toBe("Planned");
+            expect(manualArticle.querySelector(".planned-task-badge")).toBeNull();
+
+            const plannedFilterPill = holder.querySelector('.filter-pill[data-filter="planned"]');
+            plannedFilterPill.click();
+
+            expect(manualArticle.style.display).toBe("none");
+            expect(plannedArticle.style.display).toBe("");
+        });
+
+        test("updates the auto-plan badge when toggling automatic weekly scheduling", () => {
+            const badge = document.getElementById("planner-auto-badge");
+            const checkbox = document.getElementById("planner-auto-enabled");
+            const daySelect = document.getElementById("planner-auto-day");
+            const timeInput = document.getElementById("planner-auto-time");
+
+            expect(badge.textContent).toBe("Auto: Sun 20:00");
+
+            daySelect.value = "6";
+            timeInput.value = "21:00";
+            daySelect.dispatchEvent(new Event("change"));
+            expect(badge.textContent).toBe("Auto: Sat 21:00");
+
+            checkbox.checked = false;
+            checkbox.dispatchEvent(new Event("change"));
+            expect(badge.textContent).toBe("Auto: Off");
+            expect(badge.classList.contains("auto-disabled")).toBe(true);
+            expect(daySelect.disabled).toBe(true);
+            expect(timeInput.disabled).toBe(true);
         });
     });
 });

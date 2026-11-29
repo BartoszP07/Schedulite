@@ -362,4 +362,31 @@
         font-size: 0.95rem;
         text-align: center;
     }
+
+    #planner-controls-row {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    #planner-week-group {
+        width: 100%;
+    }
+
+    #planner-week-select {
+        width: 100%;
+        min-width: 0;
+    }
+
+    #planner-action-buttons {
+        width: 100%;
+    }
+
+    #reschedule-week-btn {
+        flex: 1 1 100%;
+    }
+
+    #toggle-planner-rules-btn,
+    #clear-week-plan-btn {
+        flex: 1;
+    }
 }

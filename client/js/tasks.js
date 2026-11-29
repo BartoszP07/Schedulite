@@ -95,6 +95,8 @@
 
                 if (activeTaskFilter === "today") {
                     matches = data.deadline === todayStr;
+                } else if (activeTaskFilter === "planned") {
+                    matches = article.dataset.isPlannerTask === "1";
                 } else if (activeTaskFilter !== "all") {
                     matches = (data.priority || "").toLowerCase() === activeTaskFilter.toLowerCase();
                 }
@@ -173,6 +175,9 @@
             article.dataset.startTime = startTime;
             article.dataset.duration = data.duration;
             article.dataset.colour = colour;
+            if (data.is_planner_task !== undefined) {
+                article.dataset.isPlannerTask = data.is_planner_task ? "1" : "0";
+            }
 
             const infoHolder = article.querySelector(".info-holder");
             if (!infoHolder) return;
@@ -189,7 +194,13 @@
 
             infoCells[0].innerHTML = "";
             const titleP = document.createElement("p");
-            titleP.textContent = data.title || "Untitled Task";
+            if (article.dataset.isPlannerTask === "1") {
+                const plannedBadge = document.createElement("span");
+                plannedBadge.className = "planned-task-badge";
+                plannedBadge.textContent = "Planned";
+                titleP.appendChild(plannedBadge);
+            }
+            titleP.appendChild(document.createTextNode(data.title || "Untitled Task"));
             infoCells[0].appendChild(titleP);
 
             infoCells[1].innerHTML = "";
@@ -205,7 +216,7 @@
 
             infoCells[3].innerHTML = "";
             const deadlineP = document.createElement("p");
-            const badgeInfo = getDeadlineBadgeInfo(data.deadline, startTime);
+            const badgeInfo = getDeadlineBadgeInfo(data.deadline, startTime, data.duration);
             if (badgeInfo) {
                 const badgeSpan = document.createElement("span");
                 badgeSpan.className = `deadline-badge ${badgeInfo.className}`;
@@ -698,7 +709,8 @@
                         deadline: task.deadline || "",
                         start_time: task.start_time || "09:00",
                         duration: task.duration || "",
-                        colour: task.colour || "#4285f4"
+                        colour: task.colour || "#4285f4",
+                        is_planner_task: Boolean(task.is_planner_task)
                     });
                     taskHolderDiv.appendChild(article);
                 });

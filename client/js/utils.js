@@ -30,7 +30,7 @@
         return `${year}-${month}-${day}`;
     }
 
-    function getDeadlineBadgeInfo(deadlineStr, startTimeStr) {
+    function getDeadlineBadgeInfo(deadlineStr, startTimeStr, durationHours) {
         if (!deadlineStr || !/^\d{4}-\d{2}-\d{2}$/.test(deadlineStr)) return null;
 
         const now = new Date();
@@ -40,17 +40,30 @@
         tomorrow.setDate(now.getDate() + 1);
         const tomorrowStr = getLocalDateString(tomorrow);
 
+        // Check exact start + duration window first (also handles tasks that cross midnight)
+        if (startTimeStr && /^\d{2}:\d{2}$/.test(startTimeStr)) {
+            const taskStart = new Date(`${deadlineStr}T${startTimeStr}:00`);
+            if (!Number.isNaN(taskStart.getTime())) {
+                const parsedDuration = parseFloat(durationHours);
+                const durationMs = !Number.isNaN(parsedDuration) && parsedDuration > 0
+                    ? parsedDuration * 60 * 60 * 1000
+                    : 0;
+                const taskEnd = new Date(taskStart.getTime() + durationMs);
+
+                if (durationMs > 0 && now >= taskStart && now < taskEnd) {
+                    return { text: "In Progress", className: "in-progress-badge" };
+                }
+                if (now >= taskEnd) {
+                    return { text: "Overdue", className: "overdue-badge" };
+                }
+            }
+        }
+
         if (deadlineStr < todayStr) {
             return { text: "Overdue", className: "overdue-badge" };
         }
 
         if (deadlineStr === todayStr) {
-            if (startTimeStr && /^\d{2}:\d{2}$/.test(startTimeStr)) {
-                const taskStart = new Date(`${deadlineStr}T${startTimeStr}:00`);
-                if (!Number.isNaN(taskStart.getTime()) && taskStart < now) {
-                    return { text: "Overdue", className: "overdue-badge" };
-                }
-            }
             return { text: "Due Today", className: "today-badge" };
         }
 
