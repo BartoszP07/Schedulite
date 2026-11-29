@@ -533,12 +533,16 @@
                             setIosAudioSessionType("playback");
                             const mimeType = sniffAudioMimeType(arrayBuffer, res.headers.get("content-type"));
                             let played = false;
+                            const debugReasons = [];
 
                             // On iOS Safari, prefer the unlocked DOM <audio> element first (plays through speaker even on Silent mode
                             // and survives SpeechRecognition microphone interruptions reliably); use Web Audio API first on desktop.
                             const tryHtmlAudio = async () => {
                                 const audio = ensurePlaybackAudioEl();
-                                if (!audio) return false;
+                                if (!audio) {
+                                    debugReasons.push("html:no-el");
+                                    return false;
+                                }
                                 const blob = new Blob([arrayBuffer], { type: mimeType });
                                 if (currentAudioUrl && typeof URL !== "undefined" && URL.revokeObjectURL) {
                                     URL.revokeObjectURL(currentAudioUrl);
@@ -546,9 +550,10 @@
                                 currentAudioUrl = URL.createObjectURL(blob);
                                 return await new Promise((resolve) => {
                                     let done = false;
-                                    const finish = (ok) => {
+                                    const finish = (ok, reason) => {
                                         if (done) return;
                                         done = true;
+                                        if (!ok && reason) debugReasons.push(`html:${reason}`);
                                         audio.onended = null;
                                         audio.onerror = null;
                                         resolve(ok);
@@ -558,23 +563,29 @@
                                     audio.muted = false;
                                     audio.volume = 1;
                                     audio.onended = () => finish(true);
-                                    audio.onerror = () => finish(false);
+                                    audio.onerror = () => finish(false, `err-${audio.error ? audio.error.code : "unknown"}`);
                                     audio.src = currentAudioUrl;
                                     const playPromise = audio.play();
                                     if (playPromise && typeof playPromise.catch === "function") {
-                                        playPromise.catch(() => finish(false));
+                                        playPromise.catch((e) => finish(false, (e && e.name) || "play-rejected"));
                                     }
                                 });
                             };
 
                             const tryWebAudio = async () => {
                                 const ctx = getAudioContext();
-                                if (!ctx || typeof ctx.decodeAudioData !== "function") return false;
+                                if (!ctx || typeof ctx.decodeAudioData !== "function") {
+                                    debugReasons.push("web:no-ctx");
+                                    return false;
+                                }
                                 try {
                                     if (ctx.state !== "running" && typeof ctx.resume === "function") {
                                         await ctx.resume();
                                     }
-                                    if (ctx.state !== "running") return false;
+                                    if (ctx.state !== "running") {
+                                        debugReasons.push(`web:state-${ctx.state}`);
+                                        return false;
+                                    }
                                     const decoded = await new Promise((resolve, reject) => {
                                         const p = ctx.decodeAudioData(arrayBuffer.slice(0), resolve, reject);
                                         if (p && typeof p.then === "function") {
@@ -598,7 +609,8 @@
                                         };
                                         source.start(0);
                                     });
-                                } catch {
+                                } catch (e) {
+                                    debugReasons.push(`web:${(e && e.name) || "decode-err"}`);
                                     return false;
                                 }
                             };
@@ -613,6 +625,9 @@
 
                             stopAudioPlayback();
                             if (played) return;
+                            if (debugReasons.length > 0 && liveCaptionEl) {
+                                liveCaptionEl.textContent = `Fallback (${debugReasons.join(", ")})`;
+                            }
                         }
 
                         if (res.status === 503) {
@@ -636,7 +651,8 @@
                 if (ttsModeBadge && serverTtsAvailable) {
                     ttsModeBadge.textContent = "Browser Voice";
                 }
-                setVisualState("speaking", "Speaking...");
+                const existingCaption = liveCaptionEl ? liveCaptionEl.textContent : "";
+                setVisualState("speaking", existingCaption.startsWith("Fallback (") ? existingCaption : "Speaking...");
                 await speakWithBrowserFallback(text);
             } finally {
                 if (state === "speaking") {
