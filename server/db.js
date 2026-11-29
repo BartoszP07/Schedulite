@@ -1,0 +1,159 @@
+const sqlite3 = require("sqlite3");
+
+const isTestEnv = process.env.NODE_ENV === "test" || process.env.JEST_WORKER_ID !== undefined;
+const dbPath = isTestEnv ? ":memory:" : "./schedulite.db";
+
+const db = new sqlite3.Database(dbPath, (err) => {
+    if (err) console.error(err.message);
+    if (!isTestEnv) {
+        console.log("Connected to the SQLite database.");
+    }
+});
+
+// Default AI categories and assigned colours
+const DEFAULT_EMAIL_CATEGORIES = [
+    { category_key: "deadlines", label: "Deadlines & Assessments", description: "Coursework, exams, urgent submissions", colour: "#d50000" },
+    { category_key: "meetings", label: "Meetings & Lectures", description: "Supervisor syncs, classes, appointments", colour: "#8e24aa" },
+    { category_key: "deliveries", label: "Package Deliveries", description: "Courier tracking, Amazon, postal parcels", colour: "#33b679" },
+    { category_key: "events", label: "General Events", description: "Webinars, society events, reservations", colour: "#4285f4" },
+    { category_key: "admin", label: "Admin & Reminders", description: "Bills, confirmations, low-priority reminders", colour: "#616161" }
+];
+
+const emailCategoriesCache = [...DEFAULT_EMAIL_CATEGORIES];
+
+function refreshEmailCategoriesCache() {
+    db.all(`SELECT category_key, label, description, colour FROM email_categories`, [], (err, rows) => {
+        if (!err && Array.isArray(rows) && rows.length > 0) {
+            emailCategoriesCache.splice(0, emailCategoriesCache.length, ...rows);
+        }
+    });
+}
+
+function getEmailCategoriesCache() {
+    return emailCategoriesCache;
+}
+
+// Accepts "#rrggbb" or "" (no colour); anything else is treated as no colour
+function normaliseDayTaskColour(value) {
+    const str = typeof value === "string" ? value.trim() : "";
+    return /^#[0-9A-Fa-f]{6}$/.test(str) ? str.toLowerCase() : "";
+}
+
+function formatDayTask(row) {
+    if (!row) return null;
+    return {
+        id: row.id,
+        title: row.title,
+        description: row.description || "",
+        completed: Boolean(row.completed),
+        pinned: Boolean(row.pinned),
+        colour: row.colour || "",
+        created_at: row.created_at
+    };
+}
+
+function initDatabase({ onGoogleTokensReady, onAutoSyncSettingLoaded } = {}) {
+    db.serialize(() => {
+        db.run(`CREATE TABLE IF NOT EXISTS tasks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            description TEXT,
+            priority TEXT,
+            deadline TEXT,
+            start_time TEXT,
+            duration TEXT,
+            colour TEXT,
+            google_event_id TEXT
+        )`, () => {
+            // Ensure existing databases have start_time and colour columns
+            db.run(`ALTER TABLE tasks ADD COLUMN start_time TEXT`, () => {});
+            db.run(`ALTER TABLE tasks ADD COLUMN colour TEXT`, () => {});
+        });
+
+        // Table to store encrypted Google OAuth tokens (single-row store, id = 1)
+        db.run(`CREATE TABLE IF NOT EXISTS google_tokens (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            encrypted_tokens TEXT NOT NULL,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )`, (err) => {
+            if (err) {
+                console.error("Error creating google_tokens table:", err.message);
+            } else if (typeof onGoogleTokensReady === "function") {
+                onGoogleTokensReady();
+            }
+        });
+
+        // Table to track processed emails and prevent duplicate task scheduling
+        db.run(`CREATE TABLE IF NOT EXISTS processed_emails (
+            email_id TEXT PRIMARY KEY,
+            thread_id TEXT,
+            subject TEXT,
+            sender TEXT,
+            received_at TEXT,
+            task_id INTEGER,
+            is_event INTEGER DEFAULT 0,
+            processed_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )`);
+
+        // Ensure tasks table has source_email_id column
+        db.run(`ALTER TABLE tasks ADD COLUMN source_email_id TEXT`, () => {});
+
+        // Table for Quick Tasks (general checklist notepad)
+        db.run(`CREATE TABLE IF NOT EXISTS day_tasks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            description TEXT DEFAULT '',
+            completed INTEGER DEFAULT 0,
+            pinned INTEGER DEFAULT 0,
+            colour TEXT DEFAULT '',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )`, () => {
+            // Ensure existing databases have the pinned and colour columns
+            db.run(`ALTER TABLE day_tasks ADD COLUMN pinned INTEGER DEFAULT 0`, () => {});
+            db.run(`ALTER TABLE day_tasks ADD COLUMN colour TEXT DEFAULT ''`, () => {});
+        });
+
+        // Table for customisable email AI categories and assigned colours
+        db.run(`CREATE TABLE IF NOT EXISTS email_categories (
+            category_key TEXT PRIMARY KEY,
+            label TEXT NOT NULL,
+            description TEXT NOT NULL,
+            colour TEXT NOT NULL
+        )`, () => {
+            const stmt = db.prepare(`INSERT OR IGNORE INTO email_categories (category_key, label, description, colour) VALUES (?, ?, ?, ?)`);
+            for (const cat of DEFAULT_EMAIL_CATEGORIES) {
+                stmt.run([cat.category_key, cat.label, cat.description, cat.colour]);
+            }
+            stmt.finalize(() => {
+                refreshEmailCategoriesCache();
+            });
+        });
+
+        // Table for application settings (e.g. email auto sync interval)
+        db.run(`CREATE TABLE IF NOT EXISTS app_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )`, () => {
+            db.run(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('email_auto_sync_interval', '15')`, () => {
+                db.get(`SELECT value FROM app_settings WHERE key = 'email_auto_sync_interval'`, [], (err, row) => {
+                    const mins = !err && row && row.value ? Number(row.value) : 15;
+                    if (typeof onAutoSyncSettingLoaded === "function") {
+                        onAutoSyncSettingLoaded(mins);
+                    }
+                });
+            });
+        });
+    });
+}
+
+module.exports = {
+    db,
+    isTestEnv,
+    DEFAULT_EMAIL_CATEGORIES,
+    emailCategoriesCache,
+    getEmailCategoriesCache,
+    refreshEmailCategoriesCache,
+    normaliseDayTaskColour,
+    formatDayTask,
+    initDatabase
+};

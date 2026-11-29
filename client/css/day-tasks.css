@@ -1,0 +1,207 @@
+/* ==========================================
+   Day Tasks Tab Styling
+   ========================================== */
+#add-day-task-form {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 1rem;
+    width: 100%;
+}
+
+#day-inputs-holder {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+    gap: 0.85rem 1rem;
+    flex: 1 1 32rem;
+    min-width: 0;
+}
+
+#add-day-task-btn {
+    height: 2.5rem;
+    padding: 0 1.5rem;
+    border-radius: var(--input-border-rad);
+    font-weight: 700;
+    flex-shrink: 0;
+}
+
+#day-task-holder-div {
+    flex-direction: column;
+    gap: 0.9rem;
+}
+
+#day-tasks-header-bar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    width: 100%;
+    padding-bottom: 0.25rem;
+}
+
+#day-tasks-header-bar:has(.hidden-btn) {
+    display: none;
+}
+
+#empty-day-tasks-message {
+    width: 100%;
+    padding: 2rem 1rem;
+    text-align: center;
+    font-size: 1.05rem;
+    font-weight: 600;
+    opacity: 0.65;
+    border: 2px dashed var(--dashed-border-colour);
+    border-radius: var(--input-border-rad);
+}
+
+#day-task-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+    width: 100%;
+}
+
+.day-task-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    width: 100%;
+    padding: 0.75rem 1rem;
+    border: var(--border-width) solid var(--border-colour);
+    border-radius: var(--input-border-rad);
+    background-color: var(--task-background-colour);
+    transition: transform 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.day-task-item:hover {
+    transform: translate(-1px, -1px);
+    box-shadow: var(--shadow-offset-sm);
+}
+
+.day-task-item.completed {
+    background-color: var(--completed-day-task-bg);
+    opacity: 0.82;
+}
+
+.day-task-item.pinned {
+    border-left: 7px solid var(--medium-priority-colour);
+    background-color: var(--pinned-day-task-bg);
+}
+
+/* Colour-coded day tasks: tinted background + coloured outline */
+.day-task-item.has-colour {
+    border-color: var(--day-task-colour);
+    border-left: 7px solid var(--day-task-colour);
+    background-color: color-mix(in srgb, var(--day-task-colour) 35%, var(--task-background-colour));
+    box-shadow: 3px 3px 0px var(--day-task-colour);
+}
+
+.day-task-item.has-colour.completed {
+    background-color: color-mix(in srgb, var(--day-task-colour) 15%, var(--completed-day-task-bg));
+}
+
+.pinned-task-badge {
+    display: inline-block;
+    padding: 0.08rem 0.5rem;
+    margin-right: 0.45rem;
+    border: 1.5px solid var(--border-colour);
+    border-radius: 1rem;
+    background-color: var(--medium-priority-colour);
+    color: var(--badge-text-colour);
+    font-weight: 800;
+    font-size: 0.78rem;
+    box-shadow: 1px 1px 0px var(--border-colour);
+    vertical-align: middle;
+}
+
+.day-pin-btn.active-pin {
+    background-color: var(--medium-priority-colour);
+    color: var(--badge-text-colour);
+    font-weight: 800;
+}
+
+.day-task-left {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.85rem;
+    flex: 1;
+    min-width: 0;
+}
+
+.day-task-checkbox {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 1.45rem;
+    height: 1.45rem;
+    margin-top: 0.1rem;
+    border: var(--border-width) solid var(--border-colour);
+    border-radius: 0.45rem;
+    background-color: var(--input-background-colour);
+    box-shadow: 1.5px 1.5px 0px var(--border-colour);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 0.15s ease, transform 0.12s ease;
+}
+
+.day-task-checkbox:hover {
+    transform: translate(-1px, -1px);
+}
+
+.day-task-checkbox:checked {
+    background-color: var(--low-priority-colour);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'%3E%3C/polyline%3E%3C/svg%3E");
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: 0.95rem;
+}
+
+.day-task-text-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    flex: 1;
+    min-width: 0;
+    cursor: pointer;
+}
+
+.day-task-title {
+    font-weight: 700;
+    font-size: 1.05rem;
+    line-height: 1.35;
+    word-break: break-word;
+}
+
+.day-task-desc {
+    font-size: 0.92rem;
+    opacity: 0.8;
+    line-height: 1.4;
+    word-break: break-word;
+}
+
+.day-task-item.completed .day-task-title,
+.day-task-item.completed .day-task-desc {
+    text-decoration: line-through;
+    opacity: 0.6;
+}
+
+.day-task-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-shrink: 0;
+}
+
+.day-edit-inputs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    gap: 0.6rem;
+    width: 100%;
+}
+
+.day-edit-inputs .colour-swatch-group {
+    padding-top: 0.35rem;
+}

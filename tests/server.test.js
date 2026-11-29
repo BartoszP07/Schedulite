@@ -13,7 +13,13 @@ const {
     markGoogleTokenExpired,
     decodeBase64Url,
     getHeader,
-    extractEmailContent
+    extractEmailContent,
+    extractReferenceCodes,
+    normalizeTaskTokens,
+    findMatchingExistingTask,
+    mergeTaskUpdate,
+    formatExistingTasksForPrompt,
+    applyEmailTaskDecision
 } = require("../server/server");
 
 // Helper to make HTTP requests against the Express app without extra dependencies
@@ -74,6 +80,7 @@ describe("Schedulite Server — Unit & API Tests", () => {
     beforeEach((done) => {
         db.serialize(() => {
             db.run(`DELETE FROM tasks`);
+            db.run(`DELETE FROM processed_emails`);
             db.run(`DELETE FROM day_tasks`, () => done());
         });
     });
@@ -448,6 +455,249 @@ describe("Schedulite Server — Unit & API Tests", () => {
             const deliveryCat = putRes.body.categories.find((c) => c.category_key === "deliveries");
             expect(deliveryCat).toBeDefined();
             expect(deliveryCat.colour).toBe("#f6bf26");
+        });
+    });
+
+    describe("Email Deduplication & Update Handling", () => {
+        test("extractReferenceCodes finds order/tracking IDs and ignores dates", () => {
+            const codes = extractReferenceCodes("Order 204-1234567-8901234 dispatched on 2026-11-29 via DPD15509876");
+            expect(codes.has("20412345678901234")).toBe(true);
+            expect(codes.has("DPD15509876")).toBe(true);
+            expect(codes.has("20261129")).toBe(false);
+        });
+
+        test("findMatchingExistingTask matches repeat delivery updates without falsely merging distinct deliveries", () => {
+            const existing = [
+                {
+                    id: 1,
+                    title: "DPD: Mechanical Keyboard Delivery",
+                    description: "Tracking DPD15509876",
+                    deadline: "2026-11-30",
+                    start_time: "09:00"
+                },
+                {
+                    id: 2,
+                    title: "Amazon: USB-C Cable Delivery",
+                    description: "Order 204-9999999-1111111",
+                    deadline: "2026-11-30",
+                    start_time: "09:00"
+                }
+            ];
+
+            // Same tracking number even if rescheduled to next day -> matches Task 1
+            const rescheduled = findMatchingExistingTask(
+                {
+                    title: "DPD Parcel Rescheduled",
+                    description: "New delivery date for DPD15509876",
+                    deadline: "2026-12-01",
+                    start_time: "14:00"
+                },
+                existing
+            );
+            expect(rescheduled?.id).toBe(1);
+
+            // Same day, same item with different wording -> matches Task 1
+            const outForDelivery = findMatchingExistingTask(
+                {
+                    title: "DPD Mechanical Keyboard Out for Delivery",
+                    description: "Driver arriving 14:00-15:00",
+                    deadline: "2026-11-30",
+                    start_time: "14:00"
+                },
+                existing
+            );
+            expect(outForDelivery?.id).toBe(1);
+
+            // Different courier on the same day -> does NOT match
+            const evriDelivery = findMatchingExistingTask(
+                {
+                    title: "Evri Parcel Delivery",
+                    description: "Arriving today",
+                    deadline: "2026-11-30",
+                    start_time: "09:00"
+                },
+                existing
+            );
+            expect(evriDelivery).toBeNull();
+
+            // Different Amazon item on the same day -> does NOT match
+            const anotherAmazonItem = findMatchingExistingTask(
+                {
+                    title: "Amazon: Desk Lamp Delivery",
+                    description: "Order 204-2222222-3333333",
+                    deadline: "2026-11-30",
+                    start_time: "09:00"
+                },
+                existing
+            );
+            expect(anotherAmazonItem).toBeNull();
+        });
+
+        test("mergeTaskUpdate preserves specific start_time when fallback update has default 09:00", () => {
+            const existing = {
+                id: 10,
+                title: "DPD: Mechanical Keyboard Delivery",
+                description: "Tracking DPD15509876",
+                priority: "Low",
+                deadline: "2026-11-30",
+                start_time: "14:30",
+                duration: "1",
+                colour: "#33b679"
+            };
+
+            const { merged, hasChanges } = mergeTaskUpdate(
+                existing,
+                {
+                    title: "DPD Delivery",
+                    description: "Tracking DPD15509876",
+                    priority: "Low",
+                    deadline: "2026-11-30",
+                    start_time: "09:00",
+                    duration: "1",
+                    colour: "#33b679"
+                },
+                false
+            );
+
+            expect(merged.start_time).toBe("14:30");
+            expect(merged.title).toBe("DPD: Mechanical Keyboard Delivery");
+            expect(hasChanges).toBe(false);
+        });
+
+        test("applyEmailTaskDecision updates existing task instead of creating duplicates across repeat emails", async () => {
+            const activeTasks = [];
+
+            // 1. Initial "Order Dispatched" email creates 1 task
+            const r1 = await applyEmailTaskDecision({
+                emailId: "msg-1",
+                threadId: "thread-dpd",
+                subject: "Your DPD parcel has been dispatched",
+                sender: "noreply@dpd.co.uk",
+                dateHeader: "Sat, 29 Nov 2026 08:00:00 GMT",
+                taskData: {
+                    is_actionable_event: true,
+                    action: "create",
+                    existing_task_id: 0,
+                    title: "DPD: Mechanical Keyboard Delivery",
+                    description: "Tracking DPD15509876",
+                    priority: "Low",
+                    deadline: "2026-11-30",
+                    start_time: "09:00",
+                    duration: "1",
+                    colour: "#33b679"
+                },
+                activeTasks
+            });
+            expect(r1.outcome).toBe("created");
+            expect(activeTasks).toHaveLength(1);
+
+            // 2. Follow-up "Out for delivery 14:00-15:00" email with AI action: "update" updates the same task
+            const r2 = await applyEmailTaskDecision({
+                emailId: "msg-2",
+                threadId: "thread-dpd-2",
+                subject: "Your DPD parcel will be delivered between 14:00 and 15:00",
+                sender: "noreply@dpd.co.uk",
+                dateHeader: "Sun, 30 Nov 2026 07:30:00 GMT",
+                taskData: {
+                    is_actionable_event: true,
+                    action: "update",
+                    existing_task_id: r1.taskId,
+                    title: "DPD: Mechanical Keyboard Delivery",
+                    description: "Out for delivery (14:00-15:00). Tracking DPD15509876",
+                    priority: "Low",
+                    deadline: "2026-11-30",
+                    start_time: "14:00",
+                    duration: "1",
+                    colour: "#33b679"
+                },
+                activeTasks
+            });
+            expect(r2.outcome).toBe("updated");
+            expect(r2.taskId).toBe(r1.taskId);
+            expect(activeTasks).toHaveLength(1);
+            expect(activeTasks[0].start_time).toBe("14:00");
+
+            // 3. Third repeat email where AI mistakenly says "create" is caught by deterministic safety net
+            const r3 = await applyEmailTaskDecision({
+                emailId: "msg-3",
+                threadId: "thread-dpd-3",
+                subject: "Reminder: DPD parcel arriving today",
+                sender: "noreply@dpd.co.uk",
+                dateHeader: "Sun, 30 Nov 2026 12:00:00 GMT",
+                taskData: {
+                    is_actionable_event: true,
+                    action: "create",
+                    existing_task_id: 0,
+                    title: "DPD: Mechanical Keyboard Delivery",
+                    description: "Tracking DPD15509876",
+                    priority: "Low",
+                    deadline: "2026-11-30",
+                    start_time: "09:00",
+                    duration: "1",
+                    colour: "#33b679"
+                },
+                activeTasks
+            });
+            expect(r3.outcome).toBe("skipped");
+            expect(r3.taskId).toBe(r1.taskId);
+
+            // Verify SQLite only has 1 task total with the updated 14:00 slot
+            const rows = await new Promise((resolve, reject) => {
+                db.all(`SELECT * FROM tasks`, [], (err, r) => (err ? reject(err) : resolve(r)));
+            });
+            expect(rows).toHaveLength(1);
+            expect(rows[0].id).toBe(r1.taskId);
+            expect(rows[0].start_time).toBe("14:00");
+            expect(rows[0].description).toContain("14:00-15:00");
+
+            // 4. Cancellation email with action: "delete" removes the task
+            const r4 = await applyEmailTaskDecision({
+                emailId: "msg-4",
+                threadId: "thread-dpd-4",
+                subject: "Your DPD delivery has been cancelled",
+                sender: "noreply@dpd.co.uk",
+                dateHeader: "Sun, 30 Nov 2026 13:00:00 GMT",
+                taskData: {
+                    is_actionable_event: true,
+                    action: "delete",
+                    existing_task_id: r1.taskId,
+                    title: "DPD: Mechanical Keyboard Delivery",
+                    description: "Order cancelled",
+                    priority: "Low",
+                    deadline: "2026-11-30",
+                    start_time: "14:00",
+                    duration: "1",
+                    colour: "#33b679"
+                },
+                activeTasks
+            });
+            expect(r4.outcome).toBe("deleted");
+            expect(activeTasks).toHaveLength(0);
+
+            const rowsAfterDelete = await new Promise((resolve, reject) => {
+                db.all(`SELECT * FROM tasks`, [], (err, r) => (err ? reject(err) : resolve(r)));
+            });
+            expect(rowsAfterDelete).toHaveLength(0);
+        });
+
+        test("formatExistingTasksForPrompt formats tasks compactly and highlights same-thread task", () => {
+            const promptText = formatExistingTasksForPrompt(
+                [
+                    {
+                        id: 7,
+                        title: "Amazon: Keyboard Delivery",
+                        description: "Order 204-1234567-8901234",
+                        deadline: "2026-11-30",
+                        start_time: "09:00",
+                        duration: "1",
+                        priority: "Low"
+                    }
+                ],
+                "2026-11-29",
+                7
+            );
+            expect(promptText).toContain("ID 7 [SAME EMAIL THREAD]");
+            expect(promptText).toContain("Amazon: Keyboard Delivery");
         });
     });
 });

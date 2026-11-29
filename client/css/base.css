@@ -1,0 +1,169 @@
+/* Theme Variables & Dark Mode */
+:root{
+    --background-colour: rgb(255, 255, 255);
+    --text-colour: rgb(0, 0, 0);
+    --accent-colour: rgb(0, 0, 0);
+    --input-background-colour: rgb(255, 255, 255);
+    --input-font-size: 1.05rem;
+    --input-border-rad: 1rem;
+    --section-background-colour: rgb(255, 255, 255);
+    --border-width: 2px;
+    --border-colour: rgb(0, 0, 0);
+    --invalid-task-colour: rgb(150, 0, 0);
+    --valid-task-colour: rgb(0, 150, 0);
+    --task-background-colour: rgb(225, 225, 225);
+    --task-editing-bg: rgb(210, 210, 210);
+    --info-holder-bg: rgb(255, 255, 255);
+    --field-error-bg: rgb(255, 240, 240);
+    --completed-day-task-bg: rgb(242, 242, 242);
+    --pinned-day-task-bg: rgb(255, 248, 232);
+    --dashed-border-colour: rgba(0, 0, 0, 0.25);
+    --high-priority-colour: rgb(255, 92, 92);
+    --medium-priority-colour: rgb(255, 170, 71);
+    --low-priority-colour: rgb(105, 224, 105);
+    --delete-button-colour: rgb(255, 143, 143);
+    --badge-text-colour: rgb(0, 0, 0);
+    --shadow-offset: 3px 3px 0px var(--border-colour);
+    --shadow-offset-sm: 2px 2px 0px var(--border-colour);
+}
+
+body.dark-mode{
+    color-scheme: dark;
+    --background-colour: rgb(18, 19, 23);
+    --text-colour: rgb(242, 244, 248);
+    --accent-colour: rgb(215, 220, 230);
+    --input-background-colour: rgb(32, 35, 42);
+    --section-background-colour: rgb(26, 28, 34);
+    --border-colour: rgb(215, 220, 230);
+    --invalid-task-colour: rgb(195, 45, 45);
+    --valid-task-colour: rgb(35, 165, 75);
+    --task-background-colour: rgb(36, 39, 48);
+    --task-editing-bg: rgb(46, 50, 62);
+    --info-holder-bg: rgb(28, 31, 38);
+    --field-error-bg: rgb(70, 28, 32);
+    --completed-day-task-bg: rgb(28, 30, 37);
+    --pinned-day-task-bg: rgb(52, 43, 26);
+    --dashed-border-colour: rgba(255, 255, 255, 0.25);
+    --high-priority-colour: rgb(235, 82, 82);
+    --medium-priority-colour: rgb(240, 158, 58);
+    --low-priority-colour: rgb(78, 204, 102);
+    --delete-button-colour: rgb(225, 95, 95);
+    --badge-text-colour: rgb(15, 16, 20);
+    --shadow-offset: 3px 3px 0px rgb(0, 0, 0);
+    --shadow-offset-sm: 2px 2px 0px rgb(0, 0, 0);
+}
+
+/* Global Reset & Base Layout */
+*{
+    color: var(--text-colour);
+    font-family: "Inter Tight", sans-serif;
+    font-weight: 400;
+    font-style: italic;
+    margin: 0px;
+    padding: 0px;
+    box-sizing: border-box;
+}
+
+body{
+    background-color: var(--background-colour);
+    margin: 0 auto;
+    padding: 2rem;
+    max-width: 1400px;
+    min-height: 100vh;
+}
+
+button{
+    padding: 0.55rem 1.1rem;
+    outline: none;
+    border: var(--border-width) solid var(--border-colour);
+    border-radius: 0.65rem;
+    background-color: var(--input-background-colour);
+    font-size: 1rem;
+    font-weight: 600;
+    box-shadow: var(--shadow-offset-sm);
+    transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.15s ease;
+    white-space: nowrap;
+}
+
+button:hover{
+    cursor: pointer;
+    transform: translate(-1px, -1px);
+    box-shadow: 3px 3px 0px var(--border-colour);
+}
+
+button:active{
+    transform: translate(1px, 1px);
+    box-shadow: 0px 0px 0px var(--border-colour);
+}
+
+.hidden-btn {
+    display: none !important;
+}
+
+/* Shared Section Containers */
+.custom-fieldset{
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    border: var(--border-width) solid var(--border-colour);
+    border-radius: 1rem;
+    padding: 1.5rem 1.25rem 1.25rem 1.25rem;
+    margin-top: 1.5rem;
+    background-color: var(--section-background-colour);
+    width: 100%;
+    box-shadow: var(--shadow-offset);
+}
+
+.custom-legend{
+    position: absolute;
+    top: -0.75rem;
+    left: 1rem;
+    background-color: var(--section-background-colour);
+    padding: 0.1rem 0.65rem;
+    border: var(--border-width) solid var(--border-colour);
+    border-radius: 1rem;
+    font-weight: 700;
+    font-size: 0.95rem;
+    letter-spacing: 0.02em;
+}
+
+/* Shared Preset Colour Swatches */
+.colour-swatch-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    align-items: center;
+    padding: 0.25rem 0;
+}
+
+.colour-swatch {
+    width: 1.6rem;
+    height: 1.6rem;
+    padding: 0;
+    border-radius: 50%;
+    border: var(--border-width) solid var(--border-colour);
+    box-shadow: 1px 1px 0px var(--border-colour);
+    cursor: pointer;
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.colour-swatch-group.compact .colour-swatch {
+    width: 1.25rem;
+    height: 1.25rem;
+}
+
+.colour-swatch:hover {
+    transform: translate(-1px, -1px);
+    box-shadow: 2px 2px 0px var(--border-colour);
+}
+
+.colour-swatch.selected {
+    outline: 2.5px solid var(--text-colour);
+    outline-offset: 2px;
+    transform: scale(1.1);
+}
+
+/* "No colour" swatch: diagonal strike-through */
+.colour-swatch.no-colour {
+    background: linear-gradient(135deg, transparent 45%, var(--high-priority-colour) 45%, var(--high-priority-colour) 55%, transparent 55%), var(--input-background-colour);
+}

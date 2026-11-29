@@ -1,0 +1,242 @@
+/* Top Bar, Tabs & Google Auth Controls */
+#top-bar{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+    width: 100%;
+}
+
+#top-bar-left{
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1.25rem;
+}
+
+#main-title{
+    font-size: clamp(2rem, 4vw, 2.75rem);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    margin-bottom: 0;
+    display: inline-block;
+}
+
+/* Tab Switcher in Header */
+#app-tabs{
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.app-tab-btn{
+    padding: 0.45rem 1.1rem;
+    border-radius: 2rem;
+    font-size: 0.95rem;
+    font-weight: 700;
+    background-color: var(--section-background-colour);
+    color: var(--text-colour);
+    border: var(--border-width) solid var(--border-colour);
+    box-shadow: var(--shadow-offset-sm);
+    cursor: pointer;
+}
+
+.app-tab-btn.active-tab{
+    background-color: var(--border-colour);
+    color: var(--background-colour);
+}
+
+.tab-view.hidden-view{
+    display: none !important;
+}
+
+/* Google Calendar Connect & Re-auth Controls */
+#google-auth-controls{
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+#google-calendar-btn{
+    position: relative;
+    display: inline-block;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    padding: 0.45rem 0.9rem;
+    border-radius: 2rem;
+    border: var(--border-width) solid var(--border-colour);
+    background: linear-gradient(115deg, #4285F4 0%, #EA4335 34%, #FBBC05 68%, #34A853 100%);
+    background-size: 160% 160%;
+    background-position: 0% 50%;
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 0.88rem;
+    letter-spacing: 0.01em;
+    text-shadow: 0px 1px 2px rgba(0, 0, 0, 0.45);
+    box-shadow: var(--shadow-offset-sm);
+    transition: transform 0.12s ease, box-shadow 0.12s ease, background-position 0.35s ease, background 0.25s ease, color 0.2s ease;
+}
+
+#google-calendar-btn:hover{
+    background-position: 100% 50%;
+    transform: translate(-1px, -1px);
+    box-shadow: 3px 3px 0px var(--border-colour);
+}
+
+#google-calendar-btn:active{
+    transform: translate(1px, 1px);
+    box-shadow: 1px 1px 0px var(--border-colour);
+}
+
+/* Connected state */
+#google-calendar-btn.connected,
+#google-calendar-btn.connected:hover,
+#google-calendar-btn.connected:active{
+    background: var(--low-priority-colour);
+    color: var(--badge-text-colour);
+    text-shadow: none;
+    box-shadow: var(--shadow-offset-sm);
+    transform: none;
+    pointer-events: none;
+    cursor: default;
+}
+
+#google-calendar-btn.connected::before{
+    content: "✓ ";
+    font-style: normal;
+    font-weight: 900;
+    color: var(--badge-text-colour);
+}
+
+/* Expired state */
+#google-calendar-btn.expired{
+    background: var(--high-priority-colour);
+    color: var(--badge-text-colour);
+    text-shadow: none;
+    box-shadow: var(--shadow-offset);
+    pointer-events: auto;
+    cursor: pointer;
+}
+
+#google-calendar-btn.expired::before{
+    content: "⚠ ";
+    font-style: normal;
+    font-weight: 900;
+    color: var(--badge-text-colour);
+}
+
+#theme-toggle-btn{
+    padding: 0.45rem 0.9rem;
+    border-radius: 2rem;
+    font-size: 0.88rem;
+    font-weight: 700;
+    background-color: var(--section-background-colour);
+    color: var(--text-colour);
+    border: var(--border-width) solid var(--border-colour);
+    box-shadow: var(--shadow-offset-sm);
+    cursor: pointer;
+}
+
+#google-reauth-btn{
+    display: inline-block;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    padding: 0.45rem 0.9rem;
+    border-radius: 2rem;
+    border: var(--border-width) solid var(--border-colour);
+    background-color: var(--section-background-colour);
+    color: var(--text-colour);
+    font-weight: 700;
+    font-size: 0.88rem;
+    box-shadow: var(--shadow-offset-sm);
+    transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.15s ease;
+}
+
+#google-reauth-btn:hover{
+    background-color: var(--medium-priority-colour);
+    transform: translate(-1px, -1px);
+    box-shadow: 3px 3px 0px var(--border-colour);
+}
+
+#google-reauth-btn:active{
+    transform: translate(1px, 1px);
+    box-shadow: 0px 0px 0px var(--border-colour);
+}
+
+#google-reauth-btn.needs-attention{
+    background-color: var(--medium-priority-colour);
+    color: var(--badge-text-colour);
+    font-weight: 800;
+    box-shadow: 0 0 8px rgba(246, 191, 38, 0.6), var(--shadow-offset-sm);
+    animation: reauthPulse 1.6s infinite ease-in-out;
+}
+
+@keyframes reauthPulse {
+    0%, 100% {
+        transform: scale(1);
+    }
+    50% {
+        transform: scale(1.04);
+    }
+}
+
+#sync-gmail-btn{
+    display: inline-block;
+    padding: 0.45rem 0.9rem;
+    border-radius: 2rem;
+    font-size: 0.88rem;
+    font-weight: 700;
+    background-color: var(--section-background-colour);
+    color: var(--text-colour);
+    border: var(--border-width) solid var(--border-colour);
+    box-shadow: var(--shadow-offset-sm);
+    cursor: pointer;
+    transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.15s ease;
+}
+
+#sync-gmail-btn:hover{
+    background-color: var(--card-hover-colour);
+    transform: translate(-1px, -1px);
+    box-shadow: 3px 3px 0px var(--border-colour);
+}
+
+#sync-gmail-btn:active{
+    transform: translate(1px, 1px);
+    box-shadow: 0px 0px 0px var(--border-colour);
+}
+
+#sync-gmail-btn.syncing{
+    opacity: 0.75;
+    pointer-events: none;
+    cursor: wait;
+}
+
+#email-settings-btn{
+    display: inline-block;
+    padding: 0.45rem 0.9rem;
+    border-radius: 2rem;
+    font-size: 0.88rem;
+    font-weight: 700;
+    background-color: var(--section-background-colour);
+    color: var(--text-colour);
+    border: var(--border-width) solid var(--border-colour);
+    box-shadow: var(--shadow-offset-sm);
+    cursor: pointer;
+    transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.15s ease;
+}
+
+#email-settings-btn:hover{
+    background-color: var(--card-hover-colour);
+    transform: translate(-1px, -1px);
+    box-shadow: 3px 3px 0px var(--border-colour);
+}
+
+#email-settings-btn:active{
+    transform: translate(1px, 1px);
+    box-shadow: 0px 0px 0px var(--border-colour);
+}
