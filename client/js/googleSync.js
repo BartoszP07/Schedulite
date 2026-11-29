@@ -9,10 +9,86 @@
     function initGoogleSync({ utils, onTasksSynced }) {
         const { isTestEnv, TASK_COLOUR_PRESETS } = utils;
 
-        // Google Calendar & Gmail controls
+        // Google Calendar & Gmail controls + Header Menu
+        const headerMenuWrapper = document.getElementById("header-menu-wrapper");
+        const headerMenuBtn = document.getElementById("header-menu-btn");
+        const headerMenuPanel = document.getElementById("header-menu-panel");
+        const headerStatusDot = document.getElementById("header-status-dot");
         const googleCalendarBtn = document.getElementById("google-calendar-btn");
         const googleReauthBtn = document.getElementById("google-reauth-btn");
         const syncGmailBtn = document.getElementById("sync-gmail-btn");
+
+        function updateHeaderStatusIndicator(state) {
+            if (headerStatusDot) {
+                headerStatusDot.classList.remove("status-connected", "status-attention", "status-expired");
+                if (state === "connected") {
+                    headerStatusDot.classList.add("status-connected");
+                } else if (state === "attention") {
+                    headerStatusDot.classList.add("status-attention");
+                } else if (state === "expired") {
+                    headerStatusDot.classList.add("status-expired");
+                }
+            }
+            if (headerMenuBtn) {
+                const needsAttention = state === "attention" || state === "expired";
+                headerMenuBtn.classList.toggle("needs-attention", needsAttention);
+                if (state === "expired") {
+                    headerMenuBtn.title = "Google token expired — open menu to re-authenticate";
+                } else if (state === "attention") {
+                    headerMenuBtn.title = "Google permissions need attention — open menu";
+                } else if (state === "connected") {
+                    headerMenuBtn.title = "Google connected — theme, email rules & sync";
+                } else {
+                    headerMenuBtn.title = "Theme, email rules & Google sync";
+                }
+            }
+        }
+
+        function isHeaderMenuOpen() {
+            return Boolean(headerMenuPanel && !headerMenuPanel.classList.contains("hidden-btn"));
+        }
+
+        function openHeaderMenu() {
+            if (!headerMenuPanel) return;
+            headerMenuPanel.classList.remove("hidden-btn");
+            if (headerMenuWrapper) headerMenuWrapper.classList.add("menu-open");
+            if (headerMenuBtn) headerMenuBtn.setAttribute("aria-expanded", "true");
+        }
+
+        function closeHeaderMenu() {
+            if (!headerMenuPanel) return;
+            headerMenuPanel.classList.add("hidden-btn");
+            if (headerMenuWrapper) headerMenuWrapper.classList.remove("menu-open");
+            if (headerMenuBtn) headerMenuBtn.setAttribute("aria-expanded", "false");
+        }
+
+        function toggleHeaderMenu() {
+            if (isHeaderMenuOpen()) {
+                closeHeaderMenu();
+            } else {
+                openHeaderMenu();
+            }
+        }
+
+        if (headerMenuBtn) {
+            headerMenuBtn.addEventListener("click", (event) => {
+                event.stopPropagation();
+                toggleHeaderMenu();
+            });
+        }
+
+        document.addEventListener("click", (event) => {
+            if (isHeaderMenuOpen() && headerMenuWrapper && !headerMenuWrapper.contains(event.target)) {
+                closeHeaderMenu();
+            }
+        });
+
+        document.addEventListener("keydown", (event) => {
+            if (event.key === "Escape" && isHeaderMenuOpen()) {
+                closeHeaderMenu();
+                if (headerMenuBtn) headerMenuBtn.focus();
+            }
+        });
 
         function setGoogleButtonConnected(hasGmailScope = true, hasCalendarListScope = true) {
             if (!googleCalendarBtn) return;
@@ -21,6 +97,9 @@
             googleCalendarBtn.textContent = "Google Connected";
             googleCalendarBtn.removeAttribute("href");
             googleCalendarBtn.setAttribute("aria-disabled", "true");
+
+            const needsPermissions = !hasGmailScope || !hasCalendarListScope;
+            updateHeaderStatusIndicator(needsPermissions ? "attention" : "connected");
 
             if (googleReauthBtn) {
                 googleReauthBtn.classList.remove("hidden-btn");
@@ -62,6 +141,8 @@
             googleCalendarBtn.setAttribute("href", "/api/auth/google?reauth=1");
             googleCalendarBtn.removeAttribute("aria-disabled");
 
+            updateHeaderStatusIndicator("expired");
+
             if (googleReauthBtn) {
                 googleReauthBtn.classList.add("hidden-btn");
             }
@@ -76,6 +157,8 @@
             googleCalendarBtn.textContent = "Connect Google Calendar";
             googleCalendarBtn.setAttribute("href", "/api/auth/google");
             googleCalendarBtn.removeAttribute("aria-disabled");
+
+            updateHeaderStatusIndicator("disconnected");
 
             if (googleReauthBtn) {
                 googleReauthBtn.classList.add("hidden-btn");
@@ -466,7 +549,10 @@
         }
 
         if (emailSettingsBtn) {
-            emailSettingsBtn.addEventListener("click", openEmailSettingsModal);
+            emailSettingsBtn.addEventListener("click", () => {
+                closeHeaderMenu();
+                openEmailSettingsModal();
+            });
         }
         if (addCategoryRuleBtn) {
             addCategoryRuleBtn.addEventListener("click", addNewCategoryRuleCard);
@@ -501,6 +587,9 @@
             setGoogleButtonExpired,
             setGoogleButtonDisconnected,
             checkGoogleConnectionStatus,
+            openHeaderMenu,
+            closeHeaderMenu,
+            toggleHeaderMenu,
             openEmailSettingsModal,
             closeEmailSettingsModal,
             addNewCategoryRuleCard,

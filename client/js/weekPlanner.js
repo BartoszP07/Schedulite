@@ -257,7 +257,16 @@
                             reauthBtn.classList.add("needs-attention");
                             reauthBtn.textContent = "Enable All Calendars";
                         }
-                        setStatus(data.reason || "Please click 'Enable All Calendars' in the top bar so Schedulite can read all of your Google Calendars.", "warning");
+                        const headerStatusDot = document.getElementById("header-status-dot");
+                        if (headerStatusDot) {
+                            headerStatusDot.classList.remove("status-connected", "status-expired");
+                            headerStatusDot.classList.add("status-attention");
+                        }
+                        const headerMenuBtn = document.getElementById("header-menu-btn");
+                        if (headerMenuBtn) {
+                            headerMenuBtn.classList.add("needs-attention");
+                        }
+                        setStatus(data.reason || "Please open the Menu and click 'Enable All Calendars' so Schedulite can read all of your Google Calendars.", "warning");
                     } else {
                         setStatus(data.reason || data.error || "Failed to generate weekly plan.", "error");
                     }

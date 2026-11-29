@@ -8,20 +8,48 @@
 </head>
 <body>
     <header id="top-bar">
-        <div id="top-bar-left">
-            <h1 id="main-title">Schedulite</h1>
-            <nav id="app-tabs" aria-label="Application sections">
-                <button type="button" class="app-tab-btn active-tab" data-tab="scheduler">Scheduler</button>
-                <button type="button" class="app-tab-btn" data-tab="day-tasks">Tasks</button>
-                <button type="button" class="app-tab-btn" data-tab="week-planner">Week Planner</button>
-            </nav>
-        </div>
-        <div id="google-auth-controls">
-            <button type="button" id="theme-toggle-btn" aria-label="Toggle dark mode" title="Toggle dark mode">🌙 Dark</button>
-            <button type="button" id="sync-gmail-btn" class="hidden-btn" title="Scan recent emails for deadlines and events">📧 Sync Emails</button>
-            <button type="button" id="email-settings-btn" title="Configure email categories, colours, and auto-scan">⚙️ Rules</button>
-            <a href="/api/auth/google" id="google-calendar-btn">Connect Google Calendar</a>
-            <a href="/api/auth/google?reauth=1" id="google-reauth-btn" class="hidden-btn" title="Re-authenticate Google token">Re-authenticate</a>
+        <h1 id="main-title">Schedulite</h1>
+        <nav id="app-tabs" aria-label="Application sections">
+            <button type="button" class="app-tab-btn active-tab" data-tab="scheduler">Scheduler</button>
+            <button type="button" class="app-tab-btn" data-tab="day-tasks">Tasks</button>
+            <button type="button" class="app-tab-btn" data-tab="week-planner">Week Planner</button>
+        </nav>
+        <div id="header-menu-wrapper">
+            <button
+                type="button"
+                id="header-menu-btn"
+                aria-haspopup="true"
+                aria-expanded="false"
+                aria-controls="header-menu-panel"
+                aria-label="Open menu"
+                title="Theme, email rules & Google sync"
+            >
+                <span id="header-status-dot" class="status-dot" aria-hidden="true"></span>
+                <svg class="header-menu-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="4" y1="6" x2="20" y2="6"></line>
+                    <line x1="4" y1="12" x2="20" y2="12"></line>
+                    <line x1="4" y1="18" x2="20" y2="18"></line>
+                </svg>
+                <span class="header-menu-label">Menu</span>
+            </button>
+            <div id="header-menu-panel" class="hidden-btn" role="region" aria-label="Settings and account controls">
+                <div id="google-auth-controls">
+                    <div class="menu-section">
+                        <span class="menu-section-label">Appearance</span>
+                        <button type="button" id="theme-toggle-btn" aria-label="Toggle dark mode" title="Toggle dark mode">🌙 Dark</button>
+                    </div>
+                    <div class="menu-section">
+                        <span class="menu-section-label">Email &amp; Rules</span>
+                        <button type="button" id="sync-gmail-btn" class="hidden-btn" title="Scan recent emails for deadlines and events">📧 Sync Emails</button>
+                        <button type="button" id="email-settings-btn" title="Configure email categories, colours, and auto-scan">⚙️ Rules</button>
+                    </div>
+                    <div class="menu-section">
+                        <span class="menu-section-label">Google Account</span>
+                        <a href="/api/auth/google" id="google-calendar-btn">Connect Google Calendar</a>
+                        <a href="/api/auth/google?reauth=1" id="google-reauth-btn" class="hidden-btn" title="Re-authenticate Google token">Re-authenticate</a>
+                    </div>
+                </div>
+            </div>
         </div>
     </header>
 

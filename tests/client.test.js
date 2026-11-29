@@ -454,5 +454,51 @@ describe("Schedulite Frontend — UI, Validation, Sorting & Edit Tests", () => {
             expect(document.body.classList.contains("email-settings-open")).toBe(false);
         });
     });
+
+    describe("Compact Header Menu & Status Indicator", () => {
+        test("toggles header menu panel open/closed, closes on outside click and Escape, and reflects Google status dot", () => {
+            const menuBtn = document.getElementById("header-menu-btn");
+            const menuPanel = document.getElementById("header-menu-panel");
+            const statusDot = document.getElementById("header-status-dot");
+
+            expect(menuPanel.classList.contains("hidden-btn")).toBe(true);
+            expect(menuBtn.getAttribute("aria-expanded")).toBe("false");
+
+            // Click trigger to open
+            menuBtn.click();
+            expect(menuPanel.classList.contains("hidden-btn")).toBe(false);
+            expect(menuBtn.getAttribute("aria-expanded")).toBe("true");
+
+            // Click outside closes menu
+            document.getElementById("main-title").click();
+            expect(menuPanel.classList.contains("hidden-btn")).toBe(true);
+            expect(menuBtn.getAttribute("aria-expanded")).toBe("false");
+
+            // Open again and press Escape
+            menuBtn.click();
+            expect(menuPanel.classList.contains("hidden-btn")).toBe(false);
+            document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+            expect(menuPanel.classList.contains("hidden-btn")).toBe(true);
+
+            // Status dot updates with Google connection states
+            clientModule.setGoogleButtonConnected(true, true);
+            expect(statusDot.classList.contains("status-connected")).toBe(true);
+            expect(menuBtn.classList.contains("needs-attention")).toBe(false);
+
+            clientModule.setGoogleButtonConnected(false, true);
+            expect(statusDot.classList.contains("status-attention")).toBe(true);
+            expect(menuBtn.classList.contains("needs-attention")).toBe(true);
+
+            clientModule.setGoogleButtonExpired();
+            expect(statusDot.classList.contains("status-expired")).toBe(true);
+            expect(menuBtn.classList.contains("needs-attention")).toBe(true);
+
+            clientModule.setGoogleButtonDisconnected();
+            expect(statusDot.classList.contains("status-connected")).toBe(false);
+            expect(statusDot.classList.contains("status-attention")).toBe(false);
+            expect(statusDot.classList.contains("status-expired")).toBe(false);
+            expect(menuBtn.classList.contains("needs-attention")).toBe(false);
+        });
+    });
 });
 
