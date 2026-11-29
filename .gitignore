@@ -159,3 +159,6 @@ vite.config.ts.timestamp-*
 
 # Turbo Repo
 .turbo
+
+# Local AI agent configuration
+.agents/
