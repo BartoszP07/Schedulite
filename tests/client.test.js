@@ -405,6 +405,9 @@ describe("Schedulite Frontend — UI, Validation, Sorting & Edit Tests", () => {
             document.getElementById("email-settings-btn").click();
             await new Promise((r) => setTimeout(r, 10));
 
+            expect(document.documentElement.classList.contains("email-settings-open")).toBe(true);
+            expect(document.body.classList.contains("email-settings-open")).toBe(true);
+
             let cards = document.querySelectorAll("#category-rules-container .category-rule-card");
             expect(cards).toHaveLength(2);
 
@@ -444,6 +447,11 @@ describe("Schedulite Frontend — UI, Validation, Sorting & Edit Tests", () => {
                 { category_key: "deadlines", label: "Deadlines", description: "Exams & coursework", colour: "#d50000" },
                 { category_key: "", label: "Gym & Sports", description: "Gym classes and bookings", colour: "#33b679" }
             ]);
+
+            // Closing modal unlocks background scroll
+            document.getElementById("close-settings-modal-btn").click();
+            expect(document.documentElement.classList.contains("email-settings-open")).toBe(false);
+            expect(document.body.classList.contains("email-settings-open")).toBe(false);
         });
     });
 });

@@ -367,6 +367,8 @@
         async function openEmailSettingsModal() {
             if (!emailSettingsBackdrop) return;
             emailSettingsBackdrop.classList.add("open");
+            document.documentElement.classList.add("email-settings-open");
+            document.body.classList.add("email-settings-open");
             clearCategoryRulesError();
 
             try {
@@ -390,6 +392,8 @@
             if (emailSettingsBackdrop) {
                 emailSettingsBackdrop.classList.remove("open");
             }
+            document.documentElement.classList.remove("email-settings-open");
+            document.body.classList.remove("email-settings-open");
         }
 
         async function saveEmailSettings() {

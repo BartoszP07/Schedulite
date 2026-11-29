@@ -1,4 +1,10 @@
 /* Email AI Settings Modal */
+html.email-settings-open,
+body.email-settings-open {
+    overflow: hidden;
+    overscroll-behavior: none;
+}
+
 #email-settings-backdrop {
     display: none;
     position: fixed;
@@ -9,6 +15,7 @@
     align-items: center;
     justify-content: center;
     padding: 1rem;
+    overscroll-behavior: none;
 }
 
 #email-settings-backdrop.open {
@@ -24,6 +31,7 @@
     max-width: 540px;
     max-height: 85vh;
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 1.5rem;
     display: flex;
     flex-direction: column;
