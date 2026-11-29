@@ -33,6 +33,8 @@
         let interactionId = null;
         let recognition = null;
         let recognitionSessionId = 0;
+        let audioCtx = null;
+        let currentBufferSource = null;
         let playbackAudioEl = null;
         let currentAudio = null;
         let currentAudioUrl = null;
@@ -66,29 +68,61 @@
             return playbackAudioEl;
         }
 
-        function unlockIosAudio({ skipSpeechPrimer = false } = {}) {
-            if (audioUnlocked || isTestEnv) return;
-            audioUnlocked = true;
+        function getAudioContext() {
+            if (typeof window === "undefined") return null;
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return null;
+            if (!audioCtx) {
+                audioCtx = new Ctx();
+            }
+            return audioCtx;
+        }
 
-            // 1. Unlock persistent HTMLAudioElement for async server TTS playback on iOS Safari
-            const audioEl = ensurePlaybackAudioEl();
-            if (audioEl) {
-                try {
-                    audioEl.src = SILENT_WAV_DATA_URI;
-                    audioEl.muted = false;
-                    const playPromise = audioEl.play();
-                    if (playPromise && typeof playPromise.then === "function") {
-                        playPromise.then(() => {
-                            try {
-                                audioEl.pause();
-                                audioEl.currentTime = 0;
-                            } catch {}
-                        }).catch(() => {});
+        function suspendAudioContext() {
+            if (audioCtx && audioCtx.state === "running" && typeof audioCtx.suspend === "function") {
+                audioCtx.suspend().catch(() => {});
+            }
+        }
+
+        function unlockIosAudio({ skipSpeechPrimer = false } = {}) {
+            if (isTestEnv) return;
+
+            // 1. Unlock Web Audio API AudioContext inside user gesture (much cleaner than <audio> on iOS Safari
+            //    because suspending AudioContext releases the hardware audio session back to SpeechRecognition)
+            const ctx = getAudioContext();
+            if (ctx && ctx.state === "suspended" && typeof ctx.resume === "function") {
+                ctx.resume().then(() => {
+                    // Immediately suspend again if not currently playing so we don't block the mic
+                    if (!currentBufferSource) {
+                        suspendAudioContext();
                     }
-                } catch {}
+                }).catch(() => {});
             }
 
-            // 2. Prime iOS Safari speechSynthesis inside a user gesture (skip if starting mic on the same tick so we don't steal the mic session)
+            if (audioUnlocked) return;
+            audioUnlocked = true;
+
+            // 2. Fallback unlock for HTMLAudioElement if Web Audio decode ever fails
+            if (!ctx) {
+                const audioEl = ensurePlaybackAudioEl();
+                if (audioEl) {
+                    try {
+                        audioEl.src = SILENT_WAV_DATA_URI;
+                        audioEl.muted = false;
+                        const playPromise = audioEl.play();
+                        if (playPromise && typeof playPromise.then === "function") {
+                            playPromise.then(() => {
+                                try {
+                                    audioEl.pause();
+                                    audioEl.currentTime = 0;
+                                } catch {}
+                            }).catch(() => {});
+                        }
+                    } catch {}
+                }
+            }
+
+            // 3. Prime iOS Safari speechSynthesis inside a user gesture (skip if starting mic on the same tick)
             if (!skipSpeechPrimer && typeof window !== "undefined" && window.speechSynthesis && typeof SpeechSynthesisUtterance !== "undefined") {
                 try {
                     const primer = new SpeechSynthesisUtterance("");
@@ -192,11 +226,23 @@
                 clearInterval(speechWatchdogInterval);
                 speechWatchdogInterval = null;
             }
+            if (currentBufferSource) {
+                try {
+                    currentBufferSource.onended = null;
+                    currentBufferSource.stop(0);
+                    currentBufferSource.disconnect();
+                } catch {}
+                currentBufferSource = null;
+            }
+            suspendAudioContext();
             if (currentAudio) {
                 try {
                     currentAudio.pause();
                     currentAudio.onended = null;
                     currentAudio.onerror = null;
+                    if (typeof currentAudio.removeAttribute === "function") {
+                        currentAudio.removeAttribute("src");
+                    }
                 } catch {}
                 currentAudio = null;
             }
@@ -409,25 +455,63 @@
                         }
 
                         if (res.ok) {
-                            const blob = await res.blob();
+                            const arrayBuffer = await res.arrayBuffer();
                             if (controller && controller.signal.aborted) {
                                 return;
                             }
                             setVisualState("speaking", "Speaking...");
-                            currentAudioUrl = URL.createObjectURL(blob);
-                            const played = await new Promise((resolve) => {
-                                activeSpeechResolve = () => resolve(true);
-                                const audio = ensurePlaybackAudioEl() || new Audio();
-                                currentAudio = audio;
-                                audio.src = currentAudioUrl;
-                                audio.onended = () => resolve(true);
-                                audio.onerror = () => resolve(false);
-                                if (typeof audio.load === "function") audio.load();
-                                const playPromise = audio.play();
-                                if (playPromise && typeof playPromise.catch === "function") {
-                                    playPromise.catch(() => resolve(false));
+
+                            // Prefer Web Audio API so we can cleanly suspend AudioContext after playback (fixes iOS Safari mic lock)
+                            const ctx = getAudioContext();
+                            let played = false;
+                            if (ctx && typeof ctx.decodeAudioData === "function") {
+                                try {
+                                    if (ctx.state === "suspended" && typeof ctx.resume === "function") {
+                                        await ctx.resume();
+                                    }
+                                    const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
+                                    if (controller && controller.signal.aborted) {
+                                        suspendAudioContext();
+                                        return;
+                                    }
+                                    played = await new Promise((resolve) => {
+                                        activeSpeechResolve = () => resolve(true);
+                                        const source = ctx.createBufferSource();
+                                        source.buffer = decoded;
+                                        source.connect(ctx.destination);
+                                        currentBufferSource = source;
+                                        source.onended = () => {
+                                            if (currentBufferSource === source) {
+                                                currentBufferSource = null;
+                                            }
+                                            suspendAudioContext();
+                                            resolve(true);
+                                        };
+                                        source.start(0);
+                                    });
+                                } catch {
+                                    played = false;
                                 }
-                            });
+                            }
+
+                            if (!played) {
+                                const blob = new Blob([arrayBuffer], { type: res.headers.get("content-type") || "audio/mpeg" });
+                                currentAudioUrl = URL.createObjectURL(blob);
+                                played = await new Promise((resolve) => {
+                                    activeSpeechResolve = () => resolve(true);
+                                    const audio = ensurePlaybackAudioEl() || new Audio();
+                                    currentAudio = audio;
+                                    audio.src = currentAudioUrl;
+                                    audio.onended = () => resolve(true);
+                                    audio.onerror = () => resolve(false);
+                                    if (typeof audio.load === "function") audio.load();
+                                    const playPromise = audio.play();
+                                    if (playPromise && typeof playPromise.catch === "function") {
+                                        playPromise.catch(() => resolve(false));
+                                    }
+                                });
+                            }
+
                             stopAudioPlayback();
                             if (played) return;
                         }
