@@ -14,7 +14,7 @@
         const googleReauthBtn = document.getElementById("google-reauth-btn");
         const syncGmailBtn = document.getElementById("sync-gmail-btn");
 
-        function setGoogleButtonConnected(hasGmailScope = true) {
+        function setGoogleButtonConnected(hasGmailScope = true, hasCalendarListScope = true) {
             if (!googleCalendarBtn) return;
             googleCalendarBtn.classList.remove("expired");
             googleCalendarBtn.classList.add("connected");
@@ -24,7 +24,15 @@
 
             if (googleReauthBtn) {
                 googleReauthBtn.classList.remove("hidden-btn");
-                if (!hasGmailScope) {
+                if (!hasGmailScope && !hasCalendarListScope) {
+                    googleReauthBtn.textContent = "Update Google Permissions";
+                    googleReauthBtn.title = "Click to grant Gmail and full Calendar list access";
+                    googleReauthBtn.classList.add("needs-attention");
+                } else if (!hasCalendarListScope) {
+                    googleReauthBtn.textContent = "Enable All Calendars";
+                    googleReauthBtn.title = "Click to let Schedulite read subscribed/secondary Google Calendars (like your university timetable)";
+                    googleReauthBtn.classList.add("needs-attention");
+                } else if (!hasGmailScope) {
                     googleReauthBtn.textContent = "Enable Gmail Access";
                     googleReauthBtn.title = "Click to grant Gmail permission for email scanning";
                     googleReauthBtn.classList.add("needs-attention");
@@ -163,7 +171,7 @@
                 if (data.expired) {
                     setGoogleButtonExpired();
                 } else if (data.connected) {
-                    setGoogleButtonConnected(data.hasGmailScope === true);
+                    setGoogleButtonConnected(data.hasGmailScope === true, data.hasCalendarListScope !== false);
                 } else {
                     setGoogleButtonDisconnected();
                 }

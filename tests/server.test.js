@@ -8,6 +8,7 @@ const {
     decryptTokens,
     getGoogleCalendarColorId,
     buildCalendarEventResource,
+    listGoogleCalendarEvents,
     saveTokensToDb,
     isGoogleAuthError,
     markGoogleTokenExpired,
@@ -975,6 +976,76 @@ describe("Schedulite Server — Unit & API Tests", () => {
             expect(putAuto.body.autoPlan.enabled).toBe(false);
             expect(putAuto.body.autoPlan.dayOfWeek).toBe(6);
             expect(putAuto.body.autoPlan.time).toBe("21:30");
+        });
+
+        test("listGoogleCalendarEvents reads events across primary and secondary/subscribed calendars", async () => {
+            const { calendar } = require("../server/googleAuth");
+            saveTokensToDb({
+                access_token: "ya29.test_multi_cal",
+                refresh_token: "1//test_refresh",
+                scope: "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.readonly",
+                expiry_date: Date.now() + 3600 * 1000
+            });
+
+            const origCalList = calendar.calendarList.list;
+            const origEventsList = calendar.events.list;
+
+            calendar.calendarList.list = jest.fn().mockResolvedValue({
+                data: {
+                    items: [
+                        { id: "primary", summary: "Primary", selected: true },
+                        { id: "durham-timetable@import.calendar.google.com", summary: "Durham Timetable", selected: true },
+                        { id: "hidden-cal@group.calendar.google.com", summary: "Hidden", selected: false }
+                    ]
+                }
+            });
+
+            calendar.events.list = jest.fn().mockImplementation(async ({ calendarId }) => {
+                if (calendarId === "primary") {
+                    return {
+                        data: {
+                            items: [
+                                {
+                                    id: "evt-primary-1",
+                                    summary: "Matillion Tech Test",
+                                    start: { dateTime: "2026-11-30T09:00:00Z" },
+                                    end: { dateTime: "2026-11-30T10:00:00Z" }
+                                }
+                            ]
+                        }
+                    };
+                }
+                if (calendarId === "durham-timetable@import.calendar.google.com") {
+                    return {
+                        data: {
+                            items: [
+                                {
+                                    id: "evt-lecture-1",
+                                    summary: "COMP2281: Software Engineering",
+                                    location: "TLC033",
+                                    start: { dateTime: "2026-12-01T09:00:00Z" },
+                                    end: { dateTime: "2026-12-01T10:00:00Z" }
+                                }
+                            ]
+                        }
+                    };
+                }
+                return { data: { items: [] } };
+            });
+
+            try {
+                const res = await listGoogleCalendarEvents("2026-11-30T00:00:00Z", "2026-12-06T23:59:59Z");
+                expect(res.connected).toBe(true);
+                expect(res.needsCalendarReauth).toBe(false);
+                expect(res.calendarsChecked).toBe(2);
+                expect(res.events).toHaveLength(2);
+                expect(res.events.some((e) => e.summary === "COMP2281: Software Engineering" && e.calendarName === "Durham Timetable")).toBe(true);
+                expect(res.events.some((e) => e.summary === "Matillion Tech Test")).toBe(true);
+            } finally {
+                calendar.calendarList.list = origCalList;
+                calendar.events.list = origEventsList;
+                markGoogleTokenExpired();
+            }
         });
     });
 });

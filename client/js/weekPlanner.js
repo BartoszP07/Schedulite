@@ -250,14 +250,26 @@
                 const data = await res.json();
 
                 if (!res.ok || !data.success) {
-                    setStatus(data.reason || data.error || "Failed to generate weekly plan.", "error");
+                    if (data.needsReauth) {
+                        const reauthBtn = document.getElementById("google-reauth-btn");
+                        if (reauthBtn) {
+                            reauthBtn.classList.remove("hidden-btn");
+                            reauthBtn.classList.add("needs-attention");
+                            reauthBtn.textContent = "Enable All Calendars";
+                        }
+                        setStatus(data.reason || "Please click 'Enable All Calendars' in the top bar so Schedulite can read all of your Google Calendars.", "warning");
+                    } else {
+                        setStatus(data.reason || data.error || "Failed to generate weekly plan.", "error");
+                    }
                     return;
                 }
 
                 const parts = [];
                 parts.push(`Planned ${data.createdCount} block${data.createdCount === 1 ? "" : "s"}`);
                 if (data.calendarConnected) {
-                    parts.push(`around ${data.fixedEventsCount} calendar event${data.fixedEventsCount === 1 ? "" : "s"}`);
+                    const calCount = Number(data.calendarsChecked) || 1;
+                    const calLabel = calCount === 1 ? "1 calendar" : `${calCount} calendars`;
+                    parts.push(`around ${data.fixedEventsCount} event${data.fixedEventsCount === 1 ? "" : "s"} across ${calLabel}`);
                 } else {
                     parts.push("(Google Calendar not connected — used local tasks only)");
                 }

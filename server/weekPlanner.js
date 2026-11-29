@@ -409,6 +409,7 @@ function buildFixedBusyIntervals(calendarEvents = [], localTasks = [], weekWindo
             busyIntervals.push({
                 title: event.summary || "(All-day event)",
                 location: event.location || "",
+                calendarName: event.calendarName || "",
                 date: String(event.start || "").slice(0, 10),
                 startLabel: "All day",
                 endLabel: "",
@@ -431,6 +432,7 @@ function buildFixedBusyIntervals(calendarEvents = [], localTasks = [], weekWindo
         busyIntervals.push({
             title: event.summary || "(Busy)",
             location: event.location || "",
+            calendarName: event.calendarName || "",
             date: formatLocalDate(startDateObj),
             startLabel: formatLocalTime(startDateObj),
             endLabel: formatLocalTime(endDateObj),
@@ -590,9 +592,10 @@ function buildWeeklyPlannerPrompt({
 
     const busyLines = fixedBusyIntervals.length > 0
         ? fixedBusyIntervals.map((item) => {
+            const calPart = item.calendarName ? `[${item.calendarName}] ` : "";
             const locPart = item.location ? ` @ ${item.location}` : "";
             const timePart = item.isAllDay ? "All day" : `${item.startLabel}-${item.endLabel}`;
-            return `- ${item.date} ${timePart}: ${item.title}${locPart}`;
+            return `- ${item.date} ${timePart}: ${calPart}${item.title}${locPart}`;
         }).join("\n")
         : "(No fixed Google Calendar events found for this week.)";
 
@@ -761,8 +764,16 @@ async function generateWeeklyPlan(options = {}) {
             preferencesText = await getSavedPlannerPreferences();
         }
 
-        // 1. Fetch Google Calendar events for the target week
+        // 1. Fetch Google Calendar events across all selected calendars for the target week
         const calendarResult = await listGoogleCalendarEvents(weekWindow.timeMinIso, weekWindow.timeMaxIso);
+
+        if (calendarResult.needsCalendarReauth) {
+            return {
+                success: false,
+                needsReauth: true,
+                reason: "Google Calendar permission needs updating so Schedulite can read your subscribed/secondary calendars (such as your university timetable). Click 'Enable All Calendars' in the top bar, then click Reschedule Week again."
+            };
+        }
 
         // 2. Load local tasks and uncompleted day tasks
         const localTasks = await new Promise((resolve, reject) => {
@@ -880,6 +891,7 @@ async function generateWeeklyPlan(options = {}) {
             },
             calendarConnected: Boolean(calendarResult.connected),
             calendarExpired: Boolean(calendarResult.expired),
+            calendarsChecked: Number(calendarResult.calendarsChecked) || 0,
             fixedEventsCount: fixedBusyIntervals.length,
             replacedCount,
             createdCount: createdTasks.length,

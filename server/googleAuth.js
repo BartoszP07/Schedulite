@@ -122,11 +122,15 @@ async function verifyGoogleTokenHealth() {
 
     const credsScope = String(creds.scope || "");
     const hasGmailScope = credsScope.includes("gmail.readonly");
+    const hasCalendarListScope =
+        credsScope.includes("https://www.googleapis.com/auth/calendar.readonly") ||
+        /(^|\s)https:\/\/www\.googleapis\.com\/auth\/calendar(\s|$)/.test(credsScope);
 
     return {
         connected: isGoogleConnected && !isGoogleTokenExpired,
         expired: isGoogleTokenExpired,
-        hasGmailScope
+        hasGmailScope,
+        hasCalendarListScope
     };
 }
 

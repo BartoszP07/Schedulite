@@ -28,15 +28,19 @@ router.get("/api/auth/google", (req, res) => {
     const creds = oauth2Client.credentials || {};
     const scopeStr = String(creds.scope || "");
     const hasGmailScope = scopeStr.includes("gmail.readonly");
+    const hasCalendarListScope =
+        scopeStr.includes("https://www.googleapis.com/auth/calendar.readonly") ||
+        /(^|\s)https:\/\/www\.googleapis\.com\/auth\/calendar(\s|$)/.test(scopeStr);
     const { isGoogleConnected, isGoogleTokenExpired } = getGoogleAuthState();
 
-    // If connected and has both scopes, redirect back unless forced to re-auth
-    if (isGoogleConnected && !isGoogleTokenExpired && hasGmailScope && !forceReauth) {
+    // If connected and has all required scopes, redirect back unless forced to re-auth
+    if (isGoogleConnected && !isGoogleTokenExpired && hasGmailScope && hasCalendarListScope && !forceReauth) {
         return res.redirect("/");
     }
 
     const scopes = [
         "https://www.googleapis.com/auth/calendar.events",
+        "https://www.googleapis.com/auth/calendar.readonly",
         "https://www.googleapis.com/auth/gmail.readonly"
     ];
 

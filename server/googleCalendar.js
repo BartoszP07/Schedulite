@@ -90,54 +90,136 @@ function buildCalendarEventResource(task) {
     return resource;
 }
 
+function normalizeGoogleEventItem(item, calendarName = "") {
+    const startDateTime = item.start?.dateTime || "";
+    const startDateOnly = item.start?.date || "";
+    const endDateTime = item.end?.dateTime || "";
+    const endDateOnly = item.end?.date || "";
+    const privateProps = item.extendedProperties?.private || {};
+
+    return {
+        id: item.id || "",
+        summary: item.summary || "(Busy)",
+        description: item.description || "",
+        location: item.location || "",
+        calendarName,
+        start: startDateTime || startDateOnly,
+        end: endDateTime || endDateOnly,
+        isAllDay: Boolean(startDateOnly && !startDateTime),
+        scheduliteTaskId: privateProps.scheduliteTaskId || null,
+        scheduliteSource: privateProps.scheduliteSource || null
+    };
+}
+
+function isInsufficientScopeError(error) {
+    if (!error) return false;
+    const status = Number(error?.code || error?.status || error?.response?.status);
+    const message = String(error?.message || error?.response?.data?.error?.message || "").toLowerCase();
+    return status === 403 && (message.includes("insufficient") || message.includes("scope") || message.includes("permission"));
+}
+
 async function listGoogleCalendarEvents(timeMinIso, timeMaxIso) {
     if (!getGoogleAuthState().isGoogleConnected) {
-        return { connected: false, expired: false, events: [] };
+        return { connected: false, expired: false, needsCalendarReauth: false, calendarsChecked: 0, events: [] };
     }
 
     try {
-        const response = await calendar.events.list({
-            calendarId: "primary",
-            timeMin: timeMinIso,
-            timeMax: timeMaxIso,
-            singleEvents: true,
-            orderBy: "startTime",
-            maxResults: 250
-        });
+        let calendarsToQuery = [{ id: "primary", summary: "Primary" }];
+        let needsCalendarReauth = false;
 
-        const rawItems = Array.isArray(response?.data?.items) ? response.data.items : [];
-        const events = rawItems
-            .filter((item) => item && item.status !== "cancelled")
-            .map((item) => {
-                const startDateTime = item.start?.dateTime || "";
-                const startDateOnly = item.start?.date || "";
-                const endDateTime = item.end?.dateTime || "";
-                const endDateOnly = item.end?.date || "";
-                const privateProps = item.extendedProperties?.private || {};
-
-                return {
-                    id: item.id || "",
-                    summary: item.summary || "(Busy)",
-                    description: item.description || "",
-                    location: item.location || "",
-                    start: startDateTime || startDateOnly,
-                    end: endDateTime || endDateOnly,
-                    isAllDay: Boolean(startDateOnly && !startDateTime),
-                    scheduliteTaskId: privateProps.scheduliteTaskId || null,
-                    scheduliteSource: privateProps.scheduliteSource || null
-                };
+        try {
+            const listRes = await calendar.calendarList.list({
+                showHidden: false,
+                maxResults: 100
+            });
+            const calendarItems = Array.isArray(listRes?.data?.items) ? listRes.data.items : [];
+            const selectedCalendars = calendarItems.filter((cal) => {
+                if (!cal || !cal.id) return false;
+                // Skip calendars unchecked in Google Calendar UI and auto-generated Contacts birthdays
+                if (cal.selected === false) return false;
+                if (String(cal.id).includes("addressbook#contacts@group.v.calendar.google.com")) return false;
+                return true;
             });
 
-        return { connected: true, expired: false, events };
+            if (selectedCalendars.length > 0) {
+                calendarsToQuery = selectedCalendars.map((cal) => ({
+                    id: cal.id,
+                    summary: cal.summaryOverride || cal.summary || cal.id
+                }));
+            }
+        } catch (calListErr) {
+            if (isInsufficientScopeError(calListErr)) {
+                needsCalendarReauth = true;
+                console.warn("Google token lacks calendar.readonly scope; cannot list secondary/subscribed calendars until re-authenticated.");
+            } else if (isGoogleAuthError(calListErr)) {
+                markGoogleTokenExpired();
+                console.warn("Google Calendar token expired or revoked while listing calendars.");
+                return { connected: false, expired: true, needsCalendarReauth: false, calendarsChecked: 0, events: [], error: calListErr.message };
+            } else {
+                console.warn("Could not fetch full calendarList, falling back to primary:", calListErr.message);
+            }
+        }
+
+        const perCalendarResults = await Promise.allSettled(
+            calendarsToQuery.map(async (cal) => {
+                const response = await calendar.events.list({
+                    calendarId: cal.id,
+                    timeMin: timeMinIso,
+                    timeMax: timeMaxIso,
+                    singleEvents: true,
+                    orderBy: "startTime",
+                    maxResults: 250
+                });
+                const rawItems = Array.isArray(response?.data?.items) ? response.data.items : [];
+                return rawItems
+                    .filter((item) => item && item.status !== "cancelled")
+                    .map((item) => normalizeGoogleEventItem(item, cal.summary));
+            })
+        );
+
+        const mergedEvents = [];
+        const seenEventKeys = new Set();
+        let calendarsChecked = 0;
+
+        for (const result of perCalendarResults) {
+            if (result.status === "fulfilled") {
+                calendarsChecked++;
+                for (const evt of result.value) {
+                    const dedupKey = `${evt.id || evt.summary}|${evt.start}|${evt.end}`;
+                    if (!seenEventKeys.has(dedupKey)) {
+                        seenEventKeys.add(dedupKey);
+                        mergedEvents.push(evt);
+                    }
+                }
+            } else if (isGoogleAuthError(result.reason) && !isInsufficientScopeError(result.reason)) {
+                markGoogleTokenExpired();
+                return {
+                    connected: false,
+                    expired: true,
+                    needsCalendarReauth: false,
+                    calendarsChecked,
+                    events: [],
+                    error: result.reason?.message
+                };
+            }
+        }
+
+        return {
+            connected: true,
+            expired: false,
+            needsCalendarReauth,
+            calendarsChecked,
+            events: mergedEvents
+        };
     } catch (error) {
         if (isGoogleAuthError(error)) {
             markGoogleTokenExpired();
             console.warn("Google Calendar token expired or revoked while listing events.");
-            return { connected: false, expired: true, events: [], error: error.message };
+            return { connected: false, expired: true, needsCalendarReauth: false, calendarsChecked: 0, events: [], error: error.message };
         }
 
         console.error("Error listing Google Calendar events:", error.message);
-        return { connected: true, expired: false, events: [], error: error.message };
+        return { connected: true, expired: false, needsCalendarReauth: false, calendarsChecked: 0, events: [], error: error.message };
     }
 }
 
