@@ -44,6 +44,7 @@
         let silenceSubmitTimer = null;
         let ttsAbortController = null;
         let audioUnlocked = false;
+        let speechPrimed = false;
         let restartTimer = null;
         let serverTtsAvailable = true;
 
@@ -99,31 +100,33 @@
                 }).catch(() => {});
             }
 
-            if (audioUnlocked) return;
-            audioUnlocked = true;
+            if (!audioUnlocked) {
+                audioUnlocked = true;
 
-            // 2. Fallback unlock for HTMLAudioElement if Web Audio decode ever fails
-            if (!ctx) {
-                const audioEl = ensurePlaybackAudioEl();
-                if (audioEl) {
-                    try {
-                        audioEl.src = SILENT_WAV_DATA_URI;
-                        audioEl.muted = false;
-                        const playPromise = audioEl.play();
-                        if (playPromise && typeof playPromise.then === "function") {
-                            playPromise.then(() => {
-                                try {
-                                    audioEl.pause();
-                                    audioEl.currentTime = 0;
-                                } catch {}
-                            }).catch(() => {});
-                        }
-                    } catch {}
+                // 2. Fallback unlock for HTMLAudioElement if Web Audio decode ever fails
+                if (!ctx) {
+                    const audioEl = ensurePlaybackAudioEl();
+                    if (audioEl) {
+                        try {
+                            audioEl.src = SILENT_WAV_DATA_URI;
+                            audioEl.muted = false;
+                            const playPromise = audioEl.play();
+                            if (playPromise && typeof playPromise.then === "function") {
+                                playPromise.then(() => {
+                                    try {
+                                        audioEl.pause();
+                                        audioEl.currentTime = 0;
+                                    } catch {}
+                                }).catch(() => {});
+                            }
+                        } catch {}
+                    }
                 }
             }
 
-            // 3. Prime iOS Safari speechSynthesis inside a user gesture (skip if starting mic on the same tick)
-            if (!skipSpeechPrimer && typeof window !== "undefined" && window.speechSynthesis && typeof SpeechSynthesisUtterance !== "undefined") {
+            // 3. Prime iOS Safari speechSynthesis inside a user gesture (can run later if server TTS ever falls back)
+            if (!skipSpeechPrimer && !speechPrimed && typeof window !== "undefined" && window.speechSynthesis && typeof SpeechSynthesisUtterance !== "undefined") {
+                speechPrimed = true;
                 try {
                     const primer = new SpeechSynthesisUtterance("");
                     primer.volume = 0;

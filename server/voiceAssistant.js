@@ -712,12 +712,19 @@ async function synthesizeSpeech(text) {
     }
 
     // Default: Piper HTTP server (`python3 -m piper.http_server`)
-    const response = await fetch(`${ttsUrl}/`, {
+    // Newer versions accept POST / with JSON { text }, while some versions only accept GET /?text=...
+    let response = await fetch(`${ttsUrl}/`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: cleanText }),
         signal: AbortSignal.timeout(15000)
     });
+    if (response.status === 405) {
+        response = await fetch(`${ttsUrl}/?text=${encodeURIComponent(cleanText)}`, {
+            method: "GET",
+            signal: AbortSignal.timeout(15000)
+        });
+    }
     if (!response.ok) {
         throw new Error(`Piper TTS server responded with HTTP ${response.status}`);
     }
