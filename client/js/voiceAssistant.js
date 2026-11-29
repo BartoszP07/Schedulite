@@ -66,11 +66,11 @@
             return playbackAudioEl;
         }
 
-        function unlockIosAudio() {
+        function unlockIosAudio({ skipSpeechPrimer = false } = {}) {
             if (audioUnlocked || isTestEnv) return;
             audioUnlocked = true;
 
-            // 1. Unlock persistent HTMLAudioElement for async Piper/Kokoro TTS playback on iOS Safari
+            // 1. Unlock persistent HTMLAudioElement for async server TTS playback on iOS Safari
             const audioEl = ensurePlaybackAudioEl();
             if (audioEl) {
                 try {
@@ -88,8 +88,8 @@
                 } catch {}
             }
 
-            // 2. Prime iOS Safari speechSynthesis inside the user gesture so async utterances aren't muted
-            if (typeof window !== "undefined" && window.speechSynthesis && typeof SpeechSynthesisUtterance !== "undefined") {
+            // 2. Prime iOS Safari speechSynthesis inside a user gesture (skip if starting mic on the same tick so we don't steal the mic session)
+            if (!skipSpeechPrimer && typeof window !== "undefined" && window.speechSynthesis && typeof SpeechSynthesisUtterance !== "undefined") {
                 try {
                     const primer = new SpeechSynthesisUtterance("");
                     primer.volume = 0;
@@ -506,8 +506,12 @@
                     await speakText(data.reply);
                 }
 
-                if (callActive && !isMuted) {
+                if (callActive && !isMuted && !isIos) {
                     scheduleNextListen(350);
+                } else if (isIos) {
+                    // iOS Safari requires a fresh user tap to re-acquire the mic after audio playback
+                    callActive = false;
+                    setVisualState("idle", "Tap mic to reply");
                 } else {
                     setVisualState("idle", "");
                 }
@@ -638,7 +642,8 @@
         }
 
         function startCall() {
-            unlockIosAudio();
+            // On iOS, skip speechSynthesis primer when starting the mic so WebKit doesn't steal the audio session from SFSpeechRecognizer
+            unlockIosAudio({ skipSpeechPrimer: isIos && serverTtsAvailable });
             if (!getSpeechRecognitionCtor()) {
                 setVisualState("idle", "Speech recognition isn't available here — use the text box below.");
                 return;
@@ -713,6 +718,7 @@
                 serverTtsAvailable = Boolean(data.ttsConfigured);
                 if (ttsModeBadge) {
                     const labels = {
+                        edge: "Edge Neural",
                         piper: "Piper Voice",
                         kokoro: "Kokoro Voice",
                         openai: "Server Voice",

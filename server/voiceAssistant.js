@@ -1,3 +1,7 @@
+const { execFile } = require("child_process");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
 const { GoogleGenAI } = require("@google/genai");
 const { db, normaliseDayTaskColour, formatDayTask, getEmailCategoriesCache } = require("./db");
 const {
@@ -623,25 +627,64 @@ async function handleVoiceTurn({ message, interactionId = null, timezone = null,
 
 function getVoiceStatus() {
     const ttsUrl = (process.env.TTS_SERVER_URL || "").trim();
-    const ttsProvider = (process.env.TTS_PROVIDER || "piper").trim().toLowerCase();
+    const ttsProvider = (process.env.TTS_PROVIDER || (ttsUrl ? "piper" : "browser")).trim().toLowerCase();
+    const isEdge = ttsProvider === "edge";
+    const ttsConfigured = isEdge || Boolean(ttsUrl);
     return {
         assistantConfigured: Boolean(process.env.GEMINI_API_KEY),
         model: PRIMARY_VOICE_MODEL,
-        ttsConfigured: Boolean(ttsUrl),
-        ttsProvider: ttsUrl ? ttsProvider : "browser"
+        ttsConfigured,
+        ttsProvider: ttsConfigured ? ttsProvider : "browser"
     };
 }
 
-async function synthesizeSpeech(text) {
-    const ttsUrl = (process.env.TTS_SERVER_URL || "").trim().replace(/\/+$/, "");
-    if (!ttsUrl) {
-        return { available: false, reason: "TTS_SERVER_URL not configured" };
-    }
+function runEdgeTts(cleanText) {
+    return new Promise((resolve, reject) => {
+        const edgeBin = (process.env.EDGE_TTS_BIN || "edge-tts").trim();
+        const voice = (process.env.TTS_VOICE || "en-GB-SoniaNeural").trim();
+        const tmpFile = path.join(os.tmpdir(), `schedulite-tts-${Date.now()}-${Math.random().toString(36).slice(2)}.mp3`);
 
+        execFile(
+            edgeBin,
+            ["--voice", voice, "--text", cleanText, "--write-media", tmpFile],
+            { timeout: 12000 },
+            async (err) => {
+                if (err) {
+                    fs.promises.unlink(tmpFile).catch(() => {});
+                    reject(new Error(`edge-tts failed: ${err.message}`));
+                    return;
+                }
+                try {
+                    const buffer = await fs.promises.readFile(tmpFile);
+                    fs.promises.unlink(tmpFile).catch(() => {});
+                    resolve({
+                        available: true,
+                        contentType: "audio/mpeg",
+                        buffer
+                    });
+                } catch (readErr) {
+                    fs.promises.unlink(tmpFile).catch(() => {});
+                    reject(readErr);
+                }
+            }
+        );
+    });
+}
+
+async function synthesizeSpeech(text) {
     const provider = (process.env.TTS_PROVIDER || "piper").trim().toLowerCase();
     const cleanText = String(text || "").trim();
     if (!cleanText) {
         return { available: false, reason: "Empty text" };
+    }
+
+    if (provider === "edge") {
+        return await runEdgeTts(cleanText);
+    }
+
+    const ttsUrl = (process.env.TTS_SERVER_URL || "").trim().replace(/\/+$/, "");
+    if (!ttsUrl) {
+        return { available: false, reason: "TTS_SERVER_URL not configured" };
     }
 
     if (provider === "openai" || provider === "kokoro") {
