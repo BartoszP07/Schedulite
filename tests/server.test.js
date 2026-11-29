@@ -1181,11 +1181,13 @@ describe("Schedulite Server — Unit & API Tests", () => {
 
         test("handleVoiceTurn executes tool calls returned by Gemini Interactions API and returns final spoken reply", async () => {
             let callCount = 0;
+            let seenSystemInstruction = "";
             const mockAiClient = {
                 interactions: {
                     create: async (params) => {
                         callCount += 1;
                         if (callCount === 1) {
+                            seenSystemInstruction = params.system_instruction || "";
                             return {
                                 id: "int-1",
                                 steps: [
@@ -1216,6 +1218,8 @@ describe("Schedulite Server — Unit & API Tests", () => {
                 aiClient: mockAiClient
             });
 
+            expect(seenSystemInstruction).toContain("Category Colour Rules");
+            expect(seenSystemInstruction).toContain("Meetings & Lectures");
             expect(res.reply).toBe("I've added Email supervisor to your quick tasks.");
             expect(res.interactionId).toBe("int-2");
             expect(res.mutated.dayTasks).toBe(true);

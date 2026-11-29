@@ -1,5 +1,5 @@
 const { GoogleGenAI } = require("@google/genai");
-const { db, normaliseDayTaskColour, formatDayTask } = require("./db");
+const { db, normaliseDayTaskColour, formatDayTask, getEmailCategoriesCache } = require("./db");
 const {
     listGoogleCalendarEvents,
     syncTaskWithGoogleCalendar,
@@ -43,7 +43,26 @@ function dbRun(sql, params = []) {
     });
 }
 
-function buildVoiceSystemInstruction(timezone) {
+async function loadVoiceColourRules() {
+    try {
+        const rows = await dbAll(`SELECT category_key, label, description, colour FROM email_categories ORDER BY rowid ASC`);
+        if (Array.isArray(rows) && rows.length > 0) {
+            return rows;
+        }
+    } catch {}
+    return getEmailCategoriesCache();
+}
+
+function formatVoiceColourRules(colourRules = []) {
+    const list = Array.isArray(colourRules) && colourRules.length > 0
+        ? colourRules
+        : getEmailCategoriesCache();
+    return list
+        .map((c) => `- "${String(c.colour || "").toLowerCase()}": ${c.label} (${c.description})`)
+        .join("\n");
+}
+
+function buildVoiceSystemInstruction(timezone, colourRules = []) {
     const now = new Date();
     const tz = timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/London";
     let localNowStr;
@@ -74,9 +93,14 @@ function buildVoiceSystemInstruction(timezone) {
         isoDate = now.toISOString().slice(0, 10);
     }
 
+    const colourRulesText = formatVoiceColourRules(colourRules);
+
     return [
         "You are Schedulite's personal voice assistant helping the user manage their schedule, tasks, and calendar.",
         `Current local date & time: ${localNowStr} (today is ${isoDate}, timezone: ${tz}).`,
+        "",
+        "User's configured Category Colour Rules (ALWAYS pass the matching hex colour in `colour` when calling `create_scheduled_task` unless the user explicitly asks for a different colour):",
+        colourRulesText,
         "",
         "Style rules (CRITICAL because your reply will be read aloud over voice):",
         "- Keep replies short, natural, and conversational — usually 1 to 3 concise sentences.",
@@ -86,6 +110,7 @@ function buildVoiceSystemInstruction(timezone) {
         "Tool usage rules:",
         "- Use tools to inspect or modify Schedulite whenever the user asks about their schedule, quick tasks, Google Calendar, emails, or weekly plan.",
         "- Distinguish between Scheduled Tasks (calendar/deadline items with dates and times) and Quick Tasks (general to-do checklist items without a fixed time).",
+        "- When creating a scheduled task, always choose the `colour` hex code that matches the Category Colour Rules above (e.g., meetings -> the Meetings rule colour, deadlines/coursework -> the Deadlines rule colour).",
         "- Before updating, completing, or deleting an existing item, call the corresponding get tool first if you don't already know its exact ID.",
         "- For destructive actions (deleting a scheduled task, deleting a quick task, or clearing completed quick tasks), ask for brief verbal confirmation first unless the user explicitly confirmed in this turn.",
         "- If a tool returns an error or Google Calendar isn't connected, explain it briefly and naturally."
@@ -121,7 +146,7 @@ const VOICE_TOOLS = [
                 deadline: { type: "string", description: "Date in YYYY-MM-DD format." },
                 start_time: { type: "string", description: "Optional 24-hour start time in HH:MM format." },
                 duration: { type: "string", description: "Optional duration in hours as a numeric string (e.g. '1', '1.5', '2')." },
-                colour: { type: "string", description: "Optional hex colour like '#4285f4'." }
+                colour: { type: "string", description: "Hex colour from the user's configured Category Colour Rules in the system prompt (unless the user explicitly asks for a different colour)." }
             },
             required: ["title", "deadline"]
         }
@@ -538,7 +563,8 @@ async function handleVoiceTurn({ message, interactionId = null, timezone = null,
         throw new Error("Message is required.");
     }
 
-    const systemInstruction = buildVoiceSystemInstruction(timezone);
+    const colourRules = await loadVoiceColourRules();
+    const systemInstruction = buildVoiceSystemInstruction(timezone, colourRules);
     const state = {
         mutated: { tasks: false, dayTasks: false },
         actions: []
