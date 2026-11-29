@@ -32,6 +32,7 @@
         let state = "idle"; // idle | listening | thinking | speaking
         let interactionId = null;
         let recognition = null;
+        let recognitionSessionId = 0;
         let playbackAudioEl = null;
         let currentAudio = null;
         let currentAudioUrl = null;
@@ -39,11 +40,16 @@
         let activeSpeechResolve = null;
         let speechWatchdogInterval = null;
         let silenceSubmitTimer = null;
+        let ttsAbortController = null;
         let audioUnlocked = false;
         let restartTimer = null;
         let serverTtsAvailable = true;
 
         const SILENCE_SUBMIT_MS = 2200;
+        const isIos = typeof navigator !== "undefined" && (
+            /iPad|iPhone|iPod/.test(navigator.userAgent || "") ||
+            (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+        );
 
         // 44-byte silent WAV used to unlock iOS Safari audio playback inside a user tap gesture
         const SILENT_WAV_DATA_URI = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
@@ -176,6 +182,12 @@
         }
 
         function stopAudioPlayback() {
+            if (ttsAbortController) {
+                try {
+                    ttsAbortController.abort();
+                } catch {}
+                ttsAbortController = null;
+            }
             if (speechWatchdogInterval) {
                 clearInterval(speechWatchdogInterval);
                 speechWatchdogInterval = null;
@@ -210,6 +222,7 @@
         }
 
         function stopRecognition() {
+            recognitionSessionId += 1;
             if (silenceSubmitTimer) {
                 clearTimeout(silenceSubmitTimer);
                 silenceSubmitTimer = null;
@@ -219,13 +232,22 @@
                 restartTimer = null;
             }
             if (recognition) {
-                try {
-                    recognition.onresult = null;
-                    recognition.onerror = null;
-                    recognition.onend = null;
-                    recognition.abort();
-                } catch {}
+                const oldRec = recognition;
                 recognition = null;
+                try {
+                    oldRec.onstart = null;
+                    oldRec.onresult = null;
+                    oldRec.onerror = null;
+                    oldRec.onend = null;
+                    // On iOS Safari, abort() can wedge subsequent SpeechRecognition sessions; stop() releases the mic cleanly
+                    if (isIos && typeof oldRec.stop === "function") {
+                        oldRec.stop();
+                    } else if (typeof oldRec.abort === "function") {
+                        oldRec.abort();
+                    } else if (typeof oldRec.stop === "function") {
+                        oldRec.stop();
+                    }
+                } catch {}
             }
         }
 
@@ -368,19 +390,30 @@
         async function speakText(text) {
             if (!speakerEnabled || !text) return;
             stopAudioPlayback();
-            setVisualState("speaking", "Speaking...");
+            setVisualState("speaking", serverTtsAvailable ? "Generating voice..." : "Speaking...");
 
             try {
                 if (serverTtsAvailable) {
+                    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+                    ttsAbortController = controller;
                     try {
                         const res = await fetch("/api/voice/tts", {
                             method: "POST",
                             headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ text })
+                            body: JSON.stringify({ text }),
+                            signal: controller ? controller.signal : undefined
                         });
+
+                        if (controller && controller.signal.aborted) {
+                            return;
+                        }
 
                         if (res.ok) {
                             const blob = await res.blob();
+                            if (controller && controller.signal.aborted) {
+                                return;
+                            }
+                            setVisualState("speaking", "Speaking...");
                             currentAudioUrl = URL.createObjectURL(blob);
                             const played = await new Promise((resolve) => {
                                 activeSpeechResolve = () => resolve(true);
@@ -403,12 +436,21 @@
                             serverTtsAvailable = false;
                             if (ttsModeBadge) ttsModeBadge.textContent = "Browser Voice";
                         }
-                    } catch {
+                    } catch (err) {
+                        if (err && err.name === "AbortError") {
+                            return;
+                        }
                         serverTtsAvailable = false;
                         if (ttsModeBadge) ttsModeBadge.textContent = "Browser Voice";
+                    } finally {
+                        if (ttsAbortController === controller) {
+                            ttsAbortController = null;
+                        }
                     }
                 }
 
+                if (!speakerEnabled) return;
+                setVisualState("speaking", "Speaking...");
                 await speakWithBrowserFallback(text);
             } finally {
                 if (state === "speaking") {
@@ -492,9 +534,11 @@
             }
 
             stopRecognition();
+            const mySessionId = recognitionSessionId;
             const rec = new SpeechRecognitionCtor();
             rec.lang = "en-GB";
-            rec.continuous = true;
+            // iOS Safari's WebKit SpeechRecognition wedges on subsequent turns when continuous=true
+            rec.continuous = !isIos;
             rec.interimResults = true;
             rec.maxAlternatives = 1;
 
@@ -503,7 +547,7 @@
             let handledResult = false;
 
             const submitBufferedSpeech = () => {
-                if (handledResult) return;
+                if (handledResult || mySessionId !== recognitionSessionId) return;
                 const spoken = `${accumulatedFinal} ${latestInterim}`.trim();
                 if (!spoken) return;
                 handledResult = true;
@@ -520,10 +564,12 @@
             };
 
             rec.onstart = () => {
+                if (mySessionId !== recognitionSessionId) return;
                 setVisualState("listening", "Speak now...");
             };
 
             rec.onresult = (event) => {
+                if (mySessionId !== recognitionSessionId) return;
                 let interim = "";
                 for (let i = event.resultIndex; i < event.results.length; i++) {
                     const transcript = event.results[i][0]?.transcript || "";
@@ -545,11 +591,12 @@
             };
 
             rec.onerror = (event) => {
+                if (mySessionId !== recognitionSessionId) return;
                 if (event.error === "no-speech" && callActive && !isMuted) {
                     if (accumulatedFinal || latestInterim) {
                         submitBufferedSpeech();
                     } else {
-                        scheduleNextListen(300);
+                        scheduleNextListen(350);
                     }
                     return;
                 }
@@ -568,19 +615,17 @@
             };
 
             rec.onend = () => {
-                if (handledResult) return;
+                if (mySessionId !== recognitionSessionId || handledResult) return;
                 if (accumulatedFinal || latestInterim) {
-                    // Browser ended recognition early (common on iOS Safari); submit after a brief grace window
-                    if (!silenceSubmitTimer) {
-                        silenceSubmitTimer = setTimeout(() => {
-                            silenceSubmitTimer = null;
-                            submitBufferedSpeech();
-                        }, 600);
+                    if (silenceSubmitTimer) {
+                        clearTimeout(silenceSubmitTimer);
+                        silenceSubmitTimer = null;
                     }
+                    submitBufferedSpeech();
                     return;
                 }
                 if (callActive && !isMuted && state === "listening") {
-                    scheduleNextListen(300);
+                    scheduleNextListen(isIos ? 450 : 300);
                 }
             };
 
