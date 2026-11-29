@@ -13,6 +13,7 @@
             <nav id="app-tabs" aria-label="Application sections">
                 <button type="button" class="app-tab-btn active-tab" data-tab="scheduler">Scheduler</button>
                 <button type="button" class="app-tab-btn" data-tab="day-tasks">Tasks</button>
+                <button type="button" class="app-tab-btn" data-tab="week-planner">Week Planner</button>
             </nav>
         </div>
         <div id="google-auth-controls">
@@ -70,65 +71,6 @@
 
         </div>
 
-        <div id="week-planner-div" class="custom-fieldset">
-            <span class="custom-legend">Week Planner</span>
-            <div id="planner-controls-row">
-                <div id="planner-week-group">
-                    <label for="planner-week-select" class="input-label">Target Week</label>
-                    <select id="planner-week-select" class="task-input-text">
-                        <option value="coming">Coming Week (Mon–Sun)</option>
-                        <option value="current">Current Week (Remaining)</option>
-                        <option value="next7">Next 7 Days</option>
-                    </select>
-                    <span id="planner-date-range" aria-live="polite"></span>
-                    <span id="planner-auto-badge" class="planner-auto-badge" title="Automatic weekly scheduling status">Auto: Sun 20:00</span>
-                </div>
-                <div id="planner-action-buttons">
-                    <button type="button" id="reschedule-week-btn">Reschedule Week</button>
-                    <button type="button" id="toggle-planner-rules-btn" aria-expanded="false">Scheduling Rules</button>
-                    <button type="button" id="clear-week-plan-btn">Clear Plan</button>
-                </div>
-            </div>
-
-            <div class="input-label-holder">
-                <label for="planner-extra-input" class="input-label">Add things you want scheduled this week (optional)</label>
-                <textarea id="planner-extra-input" class="task-input-text planner-textarea" rows="2" placeholder="e.g. 2 hrs on COMP2261 AI practical, SWE coding session, grocery run, haircut Thursday afternoon..."></textarea>
-            </div>
-
-            <div id="planner-rules-panel" class="hidden-btn">
-                <div id="planner-auto-schedule-box">
-                    <label class="planner-auto-toggle">
-                        <input type="checkbox" id="planner-auto-enabled" checked>
-                        <span>Auto-plan coming week automatically</span>
-                    </label>
-                    <div id="planner-auto-inputs">
-                        <select id="planner-auto-day" class="task-input-text" aria-label="Auto-plan day of week">
-                            <option value="0" selected>Sunday</option>
-                            <option value="1">Monday</option>
-                            <option value="2">Tuesday</option>
-                            <option value="3">Wednesday</option>
-                            <option value="4">Thursday</option>
-                            <option value="5">Friday</option>
-                            <option value="6">Saturday</option>
-                        </select>
-                        <input type="time" id="planner-auto-time" class="task-input-text" value="20:00" aria-label="Auto-plan time">
-                    </div>
-                    <p id="planner-auto-next-run" class="planner-auto-meta">Runs every Sunday at 20:00 for the coming week.</p>
-                </div>
-
-                <div class="input-label-holder">
-                    <label for="planner-preferences-inp" class="input-label">Saved Scheduling Rules (applied every time you reschedule)</label>
-                    <textarea id="planner-preferences-inp" class="task-input-text planner-textarea" rows="5"></textarea>
-                </div>
-                <div id="planner-rules-actions">
-                    <button type="button" id="reset-planner-rules-btn">Reset Defaults</button>
-                    <button type="button" id="save-planner-rules-btn">Save Rules</button>
-                </div>
-            </div>
-
-            <div id="planner-status-bar" class="planner-status-bar hidden-btn" role="status" aria-live="polite"></div>
-        </div>
-
         <div id="task-holder-div" class="custom-fieldset">
             <span class="custom-legend">Scheduled Tasks</span>
             <span id="tasks-summary-badge" class="custom-legend summary-badge">0 tasks &middot; 0 hrs</span>
@@ -177,6 +119,67 @@
             </div>
             <div id="empty-day-tasks-message">Nothing on the list yet — add a task above!</div>
             <ul id="day-task-list"></ul>
+        </div>
+    </div>
+
+    <div id="week-planner-tab-view" class="tab-view hidden-view">
+        <div id="week-planner-div" class="custom-fieldset">
+            <span class="custom-legend">Week Planner</span>
+            <div id="planner-controls-row">
+                <div id="planner-week-group">
+                    <label for="planner-week-select" class="input-label">Target Week</label>
+                    <select id="planner-week-select" class="task-input-text">
+                        <option value="coming">Coming Week (Mon–Sun)</option>
+                        <option value="current">Current Week (Remaining)</option>
+                        <option value="next7">Next 7 Days</option>
+                    </select>
+                    <span id="planner-date-range" aria-live="polite"></span>
+                    <span id="planner-auto-badge" class="planner-auto-badge" title="Automatic weekly scheduling status">Auto: Sun 20:00</span>
+                </div>
+                <div id="planner-action-buttons">
+                    <button type="button" id="reschedule-week-btn">Reschedule Week</button>
+                    <button type="button" id="toggle-planner-rules-btn" aria-expanded="false">Scheduling Rules</button>
+                    <button type="button" id="clear-week-plan-btn">Clear Plan</button>
+                </div>
+            </div>
+
+            <div class="input-label-holder">
+                <label for="planner-extra-input" class="input-label">Add things you want scheduled this week (optional)</label>
+                <textarea id="planner-extra-input" class="task-input-text planner-textarea" rows="3" placeholder="e.g. 2 hrs on COMP2261 AI practical, SWE coding session, grocery run, haircut Thursday afternoon..."></textarea>
+            </div>
+
+            <div id="planner-rules-panel" class="hidden-btn">
+                <div id="planner-auto-schedule-box">
+                    <label class="planner-auto-toggle">
+                        <input type="checkbox" id="planner-auto-enabled" checked>
+                        <span>Auto-plan coming week automatically</span>
+                    </label>
+                    <div id="planner-auto-inputs">
+                        <select id="planner-auto-day" class="task-input-text" aria-label="Auto-plan day of week">
+                            <option value="0" selected>Sunday</option>
+                            <option value="1">Monday</option>
+                            <option value="2">Tuesday</option>
+                            <option value="3">Wednesday</option>
+                            <option value="4">Thursday</option>
+                            <option value="5">Friday</option>
+                            <option value="6">Saturday</option>
+                        </select>
+                        <input type="time" id="planner-auto-time" class="task-input-text" value="20:00" aria-label="Auto-plan time">
+                    </div>
+                    <p id="planner-auto-next-run" class="planner-auto-meta">Runs every Sunday at 20:00 for the coming week.</p>
+                </div>
+
+                <div class="input-label-holder">
+                    <label for="planner-preferences-inp" class="input-label">Saved Scheduling Rules (applied every time you reschedule)</label>
+                    <textarea id="planner-preferences-inp" class="task-input-text planner-textarea" rows="6"></textarea>
+                </div>
+                <div id="planner-rules-actions">
+                    <button type="button" id="reset-planner-rules-btn">Reset Defaults</button>
+                    <button type="button" id="save-planner-rules-btn">Save Rules</button>
+                </div>
+            </div>
+
+            <div id="planner-status-bar" class="planner-status-bar hidden-btn" role="status" aria-live="polite"></div>
         </div>
     </div>
 

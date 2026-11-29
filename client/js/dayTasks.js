@@ -13,9 +13,11 @@
         const appTabsNav = document.getElementById("app-tabs");
         const schedulerTabView = document.getElementById("scheduler-tab-view");
         const dayTasksTabView = document.getElementById("day-tasks-tab-view");
+        const weekPlannerTabView = document.getElementById("week-planner-tab-view");
 
         function switchAppTab(tabName) {
-            const normalized = tabName === "day-tasks" ? "day-tasks" : "scheduler";
+            const allowedTabs = ["scheduler", "day-tasks", "week-planner"];
+            const normalized = allowedTabs.includes(tabName) ? tabName : "scheduler";
 
             if (appTabsNav) {
                 appTabsNav.querySelectorAll(".app-tab-btn").forEach((btn) => {
@@ -31,6 +33,11 @@
             if (dayTasksTabView) {
                 dayTasksTabView.classList.toggle("active-view", normalized === "day-tasks");
                 dayTasksTabView.classList.toggle("hidden-view", normalized !== "day-tasks");
+            }
+
+            if (weekPlannerTabView) {
+                weekPlannerTabView.classList.toggle("active-view", normalized === "week-planner");
+                weekPlannerTabView.classList.toggle("hidden-view", normalized !== "week-planner");
             }
 
             if (normalized !== "scheduler" && typeof onLeaveSchedulerTab === "function") {

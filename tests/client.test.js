@@ -245,20 +245,29 @@ describe("Schedulite Frontend — UI, Validation, Sorting & Edit Tests", () => {
     });
 
     describe("Tab Navigation & Day Tasks View", () => {
-        test("switches cleanly between Scheduler and Day Tasks tabs locally", () => {
+        test("switches cleanly between Scheduler, Day Tasks, and Week Planner tabs locally", () => {
             const schedulerView = document.getElementById("scheduler-tab-view");
             const dayTasksView = document.getElementById("day-tasks-tab-view");
+            const weekPlannerView = document.getElementById("week-planner-tab-view");
 
             expect(schedulerView.classList.contains("active-view")).toBe(true);
             expect(dayTasksView.classList.contains("hidden-view")).toBe(true);
+            expect(weekPlannerView.classList.contains("hidden-view")).toBe(true);
 
             clientModule.switchAppTab("day-tasks");
             expect(schedulerView.classList.contains("hidden-view")).toBe(true);
             expect(dayTasksView.classList.contains("active-view")).toBe(true);
+            expect(weekPlannerView.classList.contains("hidden-view")).toBe(true);
+
+            clientModule.switchAppTab("week-planner");
+            expect(schedulerView.classList.contains("hidden-view")).toBe(true);
+            expect(dayTasksView.classList.contains("hidden-view")).toBe(true);
+            expect(weekPlannerView.classList.contains("active-view")).toBe(true);
 
             clientModule.switchAppTab("scheduler");
             expect(schedulerView.classList.contains("active-view")).toBe(true);
             expect(dayTasksView.classList.contains("hidden-view")).toBe(true);
+            expect(weekPlannerView.classList.contains("hidden-view")).toBe(true);
         });
 
         test("renders quick tasks list, sorts pinned tasks to the top, and updates summary badge", () => {
