@@ -38,9 +38,12 @@
         let currentUtterance = null;
         let activeSpeechResolve = null;
         let speechWatchdogInterval = null;
+        let silenceSubmitTimer = null;
         let audioUnlocked = false;
         let restartTimer = null;
         let serverTtsAvailable = true;
+
+        const SILENCE_SUBMIT_MS = 2200;
 
         // 44-byte silent WAV used to unlock iOS Safari audio playback inside a user tap gesture
         const SILENT_WAV_DATA_URI = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
@@ -207,6 +210,10 @@
         }
 
         function stopRecognition() {
+            if (silenceSubmitTimer) {
+                clearTimeout(silenceSubmitTimer);
+                silenceSubmitTimer = null;
+            }
             if (restartTimer) {
                 clearTimeout(restartTimer);
                 restartTimer = null;
@@ -234,6 +241,46 @@
                     startListeningTurn();
                 }
             }, delayMs);
+        }
+
+        function pickBestBrowserVoice(synth) {
+            if (!synth || typeof synth.getVoices !== "function") return null;
+            const voices = synth.getVoices() || [];
+            if (!voices.length) return null;
+
+            const scoreVoice = (v) => {
+                const name = String(v.name || "").toLowerCase();
+                const lang = String(v.lang || "").toLowerCase();
+                let score = 0;
+
+                if (lang === "en-gb") score += 40;
+                else if (lang.startsWith("en-gb")) score += 35;
+                else if (lang === "en-us") score += 20;
+                else if (lang.startsWith("en")) score += 15;
+                else return -100;
+
+                // Strongly prefer modern neural/natural voices over legacy robotic SAPI voices
+                if (name.includes("natural") || name.includes("neural")) score += 60;
+                if (name.includes("premium") || name.includes("enhanced")) score += 50;
+                if (name.includes("google uk english") || name.includes("google us english")) score += 45;
+                if (name.includes("siri") || name.includes("libby") || name.includes("sonia") || name.includes("ryan") || name.includes("serena") || name.includes("daniel") || name.includes("samantha")) {
+                    score += 30;
+                }
+                if (name.includes("online")) score += 20;
+                if (name.includes("espeak") || name.includes("compact")) score -= 40;
+                return score;
+            };
+
+            let best = null;
+            let bestScore = -999;
+            for (const voice of voices) {
+                const s = scoreVoice(voice);
+                if (s > bestScore) {
+                    bestScore = s;
+                    best = voice;
+                }
+            }
+            return bestScore > 0 ? best : null;
         }
 
         function speakWithBrowserFallback(text) {
@@ -276,13 +323,10 @@
                         utterance.lang = "en-GB";
                         utterance.rate = 1.02;
                         utterance.volume = 1;
-                        if (typeof synth.getVoices === "function") {
-                            const voices = synth.getVoices() || [];
-                            const preferred =
-                                voices.find((v) => v.lang && v.lang.toLowerCase() === "en-gb" && v.localService) ||
-                                voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("en-gb")) ||
-                                voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("en"));
-                            if (preferred) utterance.voice = preferred;
+                        const preferred = pickBestBrowserVoice(synth);
+                        if (preferred) {
+                            utterance.voice = preferred;
+                            utterance.lang = preferred.lang || "en-GB";
                         }
                         utterance.onstart = () => {
                             sawSpeaking = true;
@@ -450,12 +494,30 @@
             stopRecognition();
             const rec = new SpeechRecognitionCtor();
             rec.lang = "en-GB";
-            rec.continuous = false;
+            rec.continuous = true;
             rec.interimResults = true;
             rec.maxAlternatives = 1;
 
-            let finalTranscript = "";
+            let accumulatedFinal = "";
+            let latestInterim = "";
             let handledResult = false;
+
+            const submitBufferedSpeech = () => {
+                if (handledResult) return;
+                const spoken = `${accumulatedFinal} ${latestInterim}`.trim();
+                if (!spoken) return;
+                handledResult = true;
+                stopRecognition();
+                sendMessageToAssistant(spoken);
+            };
+
+            const resetSilenceTimer = () => {
+                if (silenceSubmitTimer) clearTimeout(silenceSubmitTimer);
+                silenceSubmitTimer = setTimeout(() => {
+                    silenceSubmitTimer = null;
+                    submitBufferedSpeech();
+                }, SILENCE_SUBMIT_MS);
+            };
 
             rec.onstart = () => {
                 setVisualState("listening", "Speak now...");
@@ -466,26 +528,29 @@
                 for (let i = event.resultIndex; i < event.results.length; i++) {
                     const transcript = event.results[i][0]?.transcript || "";
                     if (event.results[i].isFinal) {
-                        finalTranscript += transcript;
+                        accumulatedFinal = `${accumulatedFinal} ${transcript}`.trim();
                     } else {
                         interim += transcript;
                     }
                 }
-                const preview = (finalTranscript || interim).trim();
-                if (preview && liveCaptionEl) {
-                    liveCaptionEl.textContent = `"${preview}"`;
-                }
-                if (finalTranscript.trim() && !handledResult) {
-                    handledResult = true;
-                    const spoken = finalTranscript.trim();
-                    stopRecognition();
-                    sendMessageToAssistant(spoken);
+                latestInterim = interim.trim();
+                const preview = `${accumulatedFinal} ${latestInterim}`.trim();
+                if (preview) {
+                    if (liveCaptionEl) {
+                        liveCaptionEl.textContent = `"${preview}"`;
+                    }
+                    // Wait for a full pause (SILENCE_SUBMIT_MS) before sending so brief mid-sentence pauses don't cut off
+                    resetSilenceTimer();
                 }
             };
 
             rec.onerror = (event) => {
                 if (event.error === "no-speech" && callActive && !isMuted) {
-                    scheduleNextListen(300);
+                    if (accumulatedFinal || latestInterim) {
+                        submitBufferedSpeech();
+                    } else {
+                        scheduleNextListen(300);
+                    }
                     return;
                 }
                 if (event.error === "not-allowed" || event.error === "service-not-allowed") {
@@ -494,12 +559,27 @@
                     return;
                 }
                 if (callActive && !isMuted && state === "listening") {
-                    scheduleNextListen(600);
+                    if (accumulatedFinal || latestInterim) {
+                        submitBufferedSpeech();
+                    } else {
+                        scheduleNextListen(600);
+                    }
                 }
             };
 
             rec.onend = () => {
-                if (!handledResult && callActive && !isMuted && state === "listening") {
+                if (handledResult) return;
+                if (accumulatedFinal || latestInterim) {
+                    // Browser ended recognition early (common on iOS Safari); submit after a brief grace window
+                    if (!silenceSubmitTimer) {
+                        silenceSubmitTimer = setTimeout(() => {
+                            silenceSubmitTimer = null;
+                            submitBufferedSpeech();
+                        }, 600);
+                    }
+                    return;
+                }
+                if (callActive && !isMuted && state === "listening") {
                     scheduleNextListen(300);
                 }
             };
