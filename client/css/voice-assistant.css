@@ -289,11 +289,19 @@
     font-size: 0.9rem;
 }
 
+body.mobile-sheet-open #voice-assistant-fab,
+body.mobile-sheet-open #voice-assistant-panel,
+body.email-settings-open #voice-assistant-fab,
+body.email-settings-open #voice-assistant-panel {
+    display: none;
+}
+
 @media (max-width: 768px) {
     #voice-assistant-fab {
         left: 1.15rem;
         right: auto;
         bottom: 1.25rem;
+        z-index: 90;
     }
 
     #voice-assistant-panel {
