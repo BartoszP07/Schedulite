@@ -85,42 +85,53 @@
             }
         }
 
+        function setIosAudioSessionType(type) {
+            try {
+                if (typeof navigator !== "undefined" && navigator.audioSession) {
+                    navigator.audioSession.type = type;
+                }
+            } catch {}
+        }
+
         function unlockIosAudio({ skipSpeechPrimer = false } = {}) {
             if (isTestEnv) return;
 
-            // 1. Unlock Web Audio API AudioContext inside user gesture (much cleaner than <audio> on iOS Safari
-            //    because suspending AudioContext releases the hardware audio session back to SpeechRecognition)
+            // 1. Unlock Web Audio API AudioContext inside user gesture with a 1-sample silent buffer
+            //    Do NOT immediately suspend it — on iOS Safari, calling resume() later after async fetch() fails!
             const ctx = getAudioContext();
-            if (ctx && ctx.state === "suspended" && typeof ctx.resume === "function") {
-                ctx.resume().then(() => {
-                    // Immediately suspend again if not currently playing so we don't block the mic
-                    if (!currentBufferSource) {
-                        suspendAudioContext();
+            if (ctx) {
+                try {
+                    if (ctx.state === "suspended" && typeof ctx.resume === "function") {
+                        ctx.resume().catch(() => {});
                     }
-                }).catch(() => {});
+                    if (!audioUnlocked && typeof ctx.createBuffer === "function") {
+                        const silentBuf = ctx.createBuffer(1, 1, 22050);
+                        const src = ctx.createBufferSource();
+                        src.buffer = silentBuf;
+                        src.connect(ctx.destination);
+                        src.start(0);
+                    }
+                } catch {}
             }
 
+            // 2. Also unlock persistent HTMLAudioElement as a backup (and so audio works even if iPhone silent switch is on)
             if (!audioUnlocked) {
                 audioUnlocked = true;
-
-                // 2. Fallback unlock for HTMLAudioElement if Web Audio decode ever fails
-                if (!ctx) {
-                    const audioEl = ensurePlaybackAudioEl();
-                    if (audioEl) {
-                        try {
-                            audioEl.src = SILENT_WAV_DATA_URI;
-                            audioEl.muted = false;
-                            const playPromise = audioEl.play();
-                            if (playPromise && typeof playPromise.then === "function") {
-                                playPromise.then(() => {
-                                    try {
-                                        audioEl.pause();
-                                        audioEl.currentTime = 0;
-                                    } catch {}
-                                }).catch(() => {});
-                            }
-                        } catch {}
-                    }
+                const audioEl = ensurePlaybackAudioEl();
+                if (audioEl) {
+                    try {
+                        audioEl.src = SILENT_WAV_DATA_URI;
+                        audioEl.muted = false;
+                        const playPromise = audioEl.play();
+                        if (playPromise && typeof playPromise.then === "function") {
+                            playPromise.then(() => {
+                                try {
+                                    audioEl.pause();
+                                    audioEl.currentTime = 0;
+                                } catch {}
+                            }).catch(() => {});
+                        }
+                    } catch {}
                 }
             }
 
@@ -237,7 +248,6 @@
                 } catch {}
                 currentBufferSource = null;
             }
-            suspendAudioContext();
             if (currentAudio) {
                 try {
                     currentAudio.pause();
@@ -464,7 +474,8 @@
                             }
                             setVisualState("speaking", "Speaking...");
 
-                            // Prefer Web Audio API so we can cleanly suspend AudioContext after playback (fixes iOS Safari mic lock)
+                            // Prefer Web Audio API (already unlocked in user gesture); set iOS audioSession to playback so it plays even on Silent mode
+                            setIosAudioSessionType("playback");
                             const ctx = getAudioContext();
                             let played = false;
                             if (ctx && typeof ctx.decodeAudioData === "function") {
@@ -472,26 +483,26 @@
                                     if (ctx.state === "suspended" && typeof ctx.resume === "function") {
                                         await ctx.resume();
                                     }
-                                    const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
-                                    if (controller && controller.signal.aborted) {
-                                        suspendAudioContext();
-                                        return;
+                                    if (ctx.state === "running") {
+                                        const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
+                                        if (controller && controller.signal.aborted) {
+                                            return;
+                                        }
+                                        played = await new Promise((resolve) => {
+                                            activeSpeechResolve = () => resolve(true);
+                                            const source = ctx.createBufferSource();
+                                            source.buffer = decoded;
+                                            source.connect(ctx.destination);
+                                            currentBufferSource = source;
+                                            source.onended = () => {
+                                                if (currentBufferSource === source) {
+                                                    currentBufferSource = null;
+                                                }
+                                                resolve(true);
+                                            };
+                                            source.start(0);
+                                        });
                                     }
-                                    played = await new Promise((resolve) => {
-                                        activeSpeechResolve = () => resolve(true);
-                                        const source = ctx.createBufferSource();
-                                        source.buffer = decoded;
-                                        source.connect(ctx.destination);
-                                        currentBufferSource = source;
-                                        source.onended = () => {
-                                            if (currentBufferSource === source) {
-                                                currentBufferSource = null;
-                                            }
-                                            suspendAudioContext();
-                                            resolve(true);
-                                        };
-                                        source.start(0);
-                                    });
                                 } catch {
                                     played = false;
                                 }
@@ -729,6 +740,7 @@
         }
 
         function startCall() {
+            setIosAudioSessionType("play-and-record");
             // On iOS, skip speechSynthesis primer when starting the mic so WebKit doesn't steal the audio session from SFSpeechRecognizer
             unlockIosAudio({ skipSpeechPrimer: isIos && serverTtsAvailable });
             if (!getSpeechRecognitionCtor()) {
