@@ -464,6 +464,57 @@ describe("Schedulite Server — Unit & API Tests", () => {
             expect(deliveryCat).toBeDefined();
             expect(deliveryCat.colour).toBe("#f6bf26");
         });
+
+        test("POST, DELETE, replace PUT, and reset endpoints manage custom colour mapping rules", async () => {
+            // Add a custom rule
+            const postRes = await requestApp(server, "POST", "/api/email-categories", {
+                label: "Gym & Fitness",
+                description: "Gym classes, PT sessions, sports bookings",
+                colour: "#0b8043"
+            });
+            expect(postRes.status).toBe(201);
+            expect(postRes.body.success).toBe(true);
+            expect(postRes.body.category.category_key).toBe("gym_fitness");
+            expect(postRes.body.categories.some((c) => c.category_key === "gym_fitness")).toBe(true);
+
+            // Delete that rule
+            const delRes = await requestApp(server, "DELETE", "/api/email-categories/gym_fitness");
+            expect(delRes.status).toBe(200);
+            expect(delRes.body.success).toBe(true);
+            expect(delRes.body.categories.some((c) => c.category_key === "gym_fitness")).toBe(false);
+
+            // Deleting non-existent rule returns 404
+            const delMissing = await requestApp(server, "DELETE", "/api/email-categories/does_not_exist");
+            expect(delMissing.status).toBe(404);
+
+            // Replace full set of rules via PUT with replace: true
+            const replaceRes = await requestApp(server, "PUT", "/api/email-categories", {
+                replace: true,
+                categories: [
+                    { category_key: "deadlines", label: "Uni Deadlines", description: "Coursework & exams", colour: "#d50000" },
+                    { category_key: "", label: "Travel & Flights", description: "Trains, flights, hotels", colour: "#f4511e" }
+                ],
+                autoSyncInterval: 60
+            });
+            expect(replaceRes.status).toBe(200);
+            expect(replaceRes.body.categories).toHaveLength(2);
+            expect(replaceRes.body.categories[0].label).toBe("Uni Deadlines");
+            expect(replaceRes.body.categories[1].category_key).toBe("travel_flights");
+            expect(replaceRes.body.categories[1].colour).toBe("#f4511e");
+
+            // Validation rejects empty rule name when replacing
+            const invalidRes = await requestApp(server, "PUT", "/api/email-categories", {
+                replace: true,
+                categories: [{ label: "   ", description: "", colour: "#4285f4" }]
+            });
+            expect(invalidRes.status).toBe(400);
+
+            // Reset restores default 5 categories
+            const resetRes = await requestApp(server, "POST", "/api/email-categories/reset");
+            expect(resetRes.status).toBe(200);
+            expect(resetRes.body.categories).toHaveLength(5);
+            expect(resetRes.body.categories.some((c) => c.category_key === "deadlines")).toBe(true);
+        });
     });
 
     describe("Email Deduplication & Update Handling", () => {

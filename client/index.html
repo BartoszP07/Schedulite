@@ -203,16 +203,23 @@
             </div>
 
             <div class="settings-section">
-                <span class="settings-section-title">🎨 Category Colour Mappings</span>
-                <p class="settings-help-text">Pick the colour for each type of event when detected by the model.</p>
-                <div id="category-rules-container">
-                    <!-- Populated dynamically by script.js -->
+                <div class="settings-section-header">
+                    <span class="settings-section-title">🎨 Category Colour Mappings</span>
+                    <button type="button" id="add-category-rule-btn" class="add-category-rule-btn">+ Add Rule</button>
                 </div>
+                <p class="settings-help-text">Add, edit, or remove rules to control how the AI colours detected events.</p>
+                <div id="category-rules-container">
+                    <!-- Populated dynamically by googleSync.js -->
+                </div>
+                <p id="category-rules-error" class="category-rules-error hidden-btn" role="alert"></p>
             </div>
 
             <div class="modal-actions">
-                <button type="button" id="cancel-settings-btn">Cancel</button>
-                <button type="button" id="save-settings-btn" class="save-settings-btn">Save Rules</button>
+                <button type="button" id="reset-category-rules-btn" class="reset-rules-btn">Reset Defaults</button>
+                <div class="modal-actions-right">
+                    <button type="button" id="cancel-settings-btn">Cancel</button>
+                    <button type="button" id="save-settings-btn" class="save-settings-btn">Save Rules</button>
+                </div>
             </div>
         </div>
     </div>

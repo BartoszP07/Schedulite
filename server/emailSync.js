@@ -192,9 +192,12 @@ async function extractTaskFromEmail(subject, body, emailDateStr, existingTasks =
 
     const truncatedBody = (body || "").slice(0, 3500);
 
-    const rulesText = getEmailCategoriesCache().map((c) =>
-        `- "${c.colour}": ${c.label} (${c.description})`
-    ).join("\n");
+    const configuredCategories = getEmailCategoriesCache();
+    const rulesText = configuredCategories.length > 0
+        ? configuredCategories.map((c) =>
+            `- "${c.colour}": ${c.label}${c.description ? ` (${c.description})` : ""}`
+        ).join("\n")
+        : `- "#4285f4": Default colour for all events`;
 
     const existingTasksBlock = formatExistingTasksForPrompt(existingTasks, todayIso, threadTaskId);
     const threadNote = threadTaskId

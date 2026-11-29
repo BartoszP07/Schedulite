@@ -190,12 +190,184 @@
         const closeSettingsModalBtn = document.getElementById("close-settings-modal-btn");
         const cancelSettingsBtn = document.getElementById("cancel-settings-btn");
         const saveSettingsBtn = document.getElementById("save-settings-btn");
+        const addCategoryRuleBtn = document.getElementById("add-category-rule-btn");
+        const resetCategoryRulesBtn = document.getElementById("reset-category-rules-btn");
         const autoSyncIntervalSelect = document.getElementById("auto-sync-interval-select");
         const categoryRulesContainer = document.getElementById("category-rules-container");
+        const categoryRulesError = document.getElementById("category-rules-error");
+
+        function clearCategoryRulesError() {
+            if (categoryRulesError) {
+                categoryRulesError.textContent = "";
+                categoryRulesError.classList.add("hidden-btn");
+            }
+        }
+
+        function showCategoryRulesError(message) {
+            if (categoryRulesError) {
+                categoryRulesError.textContent = message;
+                categoryRulesError.classList.remove("hidden-btn");
+            }
+        }
+
+        function syncCategoryRulesEmptyState() {
+            if (!categoryRulesContainer) return;
+            const hasCards = categoryRulesContainer.querySelectorAll(".category-rule-card").length > 0;
+            const existingEmpty = categoryRulesContainer.querySelector(".category-rules-empty");
+            if (!hasCards && !existingEmpty) {
+                const empty = document.createElement("p");
+                empty.className = "category-rules-empty";
+                empty.textContent = "No colour rules yet — events will default to Blue. Click '+ Add Rule' to create one.";
+                categoryRulesContainer.appendChild(empty);
+            } else if (hasCards && existingEmpty) {
+                existingEmpty.remove();
+            }
+        }
+
+        function createCategoryRuleCard(cat = {}) {
+            const selectedColour = (cat.colour || "#4285f4").toLowerCase();
+            const card = document.createElement("div");
+            card.className = "category-rule-card";
+            card.dataset.categoryKey = cat.category_key || "";
+            card.dataset.selectedColour = selectedColour;
+
+            const top = document.createElement("div");
+            top.className = "category-rule-top";
+
+            const fields = document.createElement("div");
+            fields.className = "category-rule-fields";
+
+            const labelInput = document.createElement("input");
+            labelInput.type = "text";
+            labelInput.className = "category-rule-label-input";
+            labelInput.value = cat.label || "";
+            labelInput.placeholder = "Rule name (e.g. Gym & Fitness)";
+            labelInput.maxLength = 80;
+            labelInput.setAttribute("aria-label", "Rule name");
+            labelInput.addEventListener("input", () => {
+                labelInput.classList.remove("input-error");
+                clearCategoryRulesError();
+            });
+
+            const descInput = document.createElement("input");
+            descInput.type = "text";
+            descInput.className = "category-rule-desc-input";
+            descInput.value = cat.description || "";
+            descInput.placeholder = "Keywords / examples (e.g. gym bookings, flights, society)";
+            descInput.maxLength = 240;
+            descInput.setAttribute("aria-label", "Rule description");
+
+            fields.appendChild(labelInput);
+            fields.appendChild(descInput);
+
+            const deleteBtn = document.createElement("button");
+            deleteBtn.type = "button";
+            deleteBtn.className = "delete-category-rule-btn";
+            deleteBtn.textContent = "✕";
+            deleteBtn.title = "Delete rule";
+            deleteBtn.setAttribute("aria-label", `Delete ${cat.label || "colour"} rule`);
+            deleteBtn.addEventListener("click", () => {
+                card.remove();
+                clearCategoryRulesError();
+                syncCategoryRulesEmptyState();
+            });
+
+            top.appendChild(fields);
+            top.appendChild(deleteBtn);
+
+            const swatchesHolder = document.createElement("div");
+            swatchesHolder.className = "category-rule-swatches";
+
+            TASK_COLOUR_PRESETS.forEach((preset) => {
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "colour-swatch";
+                btn.dataset.colour = preset.hex.toLowerCase();
+                btn.style.backgroundColor = preset.hex;
+                btn.title = preset.name;
+                btn.setAttribute("aria-label", `${preset.name} swatch`);
+
+                if (preset.hex.toLowerCase() === selectedColour) {
+                    btn.classList.add("selected");
+                }
+
+                btn.addEventListener("click", () => {
+                    swatchesHolder.querySelectorAll(".colour-swatch").forEach((s) => s.classList.remove("selected"));
+                    btn.classList.add("selected");
+                    card.dataset.selectedColour = preset.hex.toLowerCase();
+                });
+
+                swatchesHolder.appendChild(btn);
+            });
+
+            card.appendChild(top);
+            card.appendChild(swatchesHolder);
+            return card;
+        }
+
+        function renderCategoryRuleCards(categories = []) {
+            if (!categoryRulesContainer) return;
+            categoryRulesContainer.innerHTML = "";
+            clearCategoryRulesError();
+            categories.forEach((cat) => {
+                categoryRulesContainer.appendChild(createCategoryRuleCard(cat));
+            });
+            syncCategoryRulesEmptyState();
+        }
+
+        function addNewCategoryRuleCard() {
+            if (!categoryRulesContainer) return;
+            clearCategoryRulesError();
+            const usedColours = new Set(
+                Array.from(categoryRulesContainer.querySelectorAll(".category-rule-card"))
+                    .map((c) => (c.dataset.selectedColour || "").toLowerCase())
+            );
+            const unusedPreset = TASK_COLOUR_PRESETS.find((p) => !usedColours.has(p.hex.toLowerCase()));
+            const defaultColour = unusedPreset ? unusedPreset.hex : "#4285f4";
+
+            const card = createCategoryRuleCard({
+                category_key: "",
+                label: "",
+                description: "",
+                colour: defaultColour
+            });
+            categoryRulesContainer.appendChild(card);
+            syncCategoryRulesEmptyState();
+
+            const labelInput = card.querySelector(".category-rule-label-input");
+            if (labelInput) {
+                labelInput.focus();
+            }
+            if (typeof card.scrollIntoView === "function") {
+                card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            }
+        }
+
+        async function resetCategoryRulesToDefault() {
+            if (!resetCategoryRulesBtn || !categoryRulesContainer) return;
+            const originalText = resetCategoryRulesBtn.textContent;
+            resetCategoryRulesBtn.textContent = "Resetting...";
+            resetCategoryRulesBtn.disabled = true;
+
+            try {
+                const res = await fetch("/api/email-categories/reset", { method: "POST" });
+                if (res.ok) {
+                    const data = await res.json();
+                    renderCategoryRuleCards(Array.isArray(data.categories) ? data.categories : []);
+                }
+            } catch (err) {
+                console.error("Error resetting email categories:", err);
+                showCategoryRulesError("Failed to reset default rules.");
+            } finally {
+                resetCategoryRulesBtn.textContent = originalText;
+                resetCategoryRulesBtn.disabled = false;
+            }
+        }
 
         async function openEmailSettingsModal() {
             if (!emailSettingsBackdrop) return;
             emailSettingsBackdrop.classList.add("open");
+            clearCategoryRulesError();
 
             try {
                 const res = await fetch("/api/email-categories");
@@ -207,50 +379,7 @@
                 }
 
                 if (categoryRulesContainer && Array.isArray(data.categories)) {
-                    categoryRulesContainer.innerHTML = "";
-
-                    data.categories.forEach((cat) => {
-                        const card = document.createElement("div");
-                        card.className = "category-rule-card";
-                        card.dataset.categoryKey = cat.category_key;
-                        card.dataset.selectedColour = cat.colour || "#4285f4";
-
-                        const top = document.createElement("div");
-                        top.className = "category-rule-top";
-
-                        const info = document.createElement("div");
-                        info.innerHTML = `<span class="category-rule-label">${cat.label}</span><br><span class="category-rule-desc">${cat.description}</span>`;
-                        top.appendChild(info);
-
-                        const swatchesHolder = document.createElement("div");
-                        swatchesHolder.className = "category-rule-swatches";
-
-                        TASK_COLOUR_PRESETS.forEach((preset) => {
-                            const btn = document.createElement("button");
-                            btn.type = "button";
-                            btn.className = "colour-swatch";
-                            btn.dataset.colour = preset.hex.toLowerCase();
-                            btn.style.backgroundColor = preset.hex;
-                            btn.title = preset.name;
-                            btn.setAttribute("aria-label", `${preset.name} swatch`);
-
-                            if (preset.hex.toLowerCase() === (cat.colour || "").toLowerCase()) {
-                                btn.classList.add("selected");
-                            }
-
-                            btn.addEventListener("click", () => {
-                                swatchesHolder.querySelectorAll(".colour-swatch").forEach((s) => s.classList.remove("selected"));
-                                btn.classList.add("selected");
-                                card.dataset.selectedColour = preset.hex;
-                            });
-
-                            swatchesHolder.appendChild(btn);
-                        });
-
-                        card.appendChild(top);
-                        card.appendChild(swatchesHolder);
-                        categoryRulesContainer.appendChild(card);
-                    });
+                    renderCategoryRuleCards(data.categories);
                 }
             } catch (err) {
                 console.error("Error loading email categories:", err);
@@ -265,11 +394,33 @@
 
         async function saveEmailSettings() {
             if (!saveSettingsBtn || !categoryRulesContainer) return;
+            clearCategoryRulesError();
             const cards = Array.from(categoryRulesContainer.querySelectorAll(".category-rule-card"));
-            const categories = cards.map((c) => ({
-                category_key: c.dataset.categoryKey,
-                colour: c.dataset.selectedColour
-            }));
+            const categories = [];
+
+            for (const c of cards) {
+                const labelInput = c.querySelector(".category-rule-label-input");
+                const descInput = c.querySelector(".category-rule-desc-input");
+                const label = labelInput ? labelInput.value.trim() : "";
+                const description = descInput ? descInput.value.trim() : "";
+
+                if (!label) {
+                    if (labelInput) {
+                        labelInput.classList.add("input-error");
+                        labelInput.focus();
+                    }
+                    showCategoryRulesError("Please name every colour rule (or delete empty ones) before saving.");
+                    return;
+                }
+
+                categories.push({
+                    category_key: c.dataset.categoryKey || "",
+                    label,
+                    description,
+                    colour: c.dataset.selectedColour || "#4285f4"
+                });
+            }
+
             const autoSyncInterval = autoSyncIntervalSelect ? Number(autoSyncIntervalSelect.value) : 15;
 
             const originalText = saveSettingsBtn.textContent;
@@ -279,15 +430,23 @@
                 const res = await fetch("/api/email-categories", {
                     method: "PUT",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ categories, autoSyncInterval })
+                    body: JSON.stringify({ categories, autoSyncInterval, replace: true })
                 });
                 if (res.ok) {
+                    const savedData = await res.json();
+                    if (Array.isArray(savedData.categories)) {
+                        renderCategoryRuleCards(savedData.categories);
+                    }
                     saveSettingsBtn.textContent = "✓ Saved!";
                     setTimeout(() => {
                         saveSettingsBtn.textContent = originalText;
                         closeEmailSettingsModal();
                     }, 600);
                 } else {
+                    const errData = await res.json().catch(() => ({}));
+                    if (errData.error) {
+                        showCategoryRulesError(errData.error);
+                    }
                     saveSettingsBtn.textContent = "Error";
                     setTimeout(() => {
                         saveSettingsBtn.textContent = originalText;
@@ -304,6 +463,12 @@
 
         if (emailSettingsBtn) {
             emailSettingsBtn.addEventListener("click", openEmailSettingsModal);
+        }
+        if (addCategoryRuleBtn) {
+            addCategoryRuleBtn.addEventListener("click", addNewCategoryRuleCard);
+        }
+        if (resetCategoryRulesBtn) {
+            resetCategoryRulesBtn.addEventListener("click", resetCategoryRulesToDefault);
         }
         if (closeSettingsModalBtn) {
             closeSettingsModalBtn.addEventListener("click", closeEmailSettingsModal);
@@ -333,7 +498,9 @@
             setGoogleButtonDisconnected,
             checkGoogleConnectionStatus,
             openEmailSettingsModal,
-            closeEmailSettingsModal
+            closeEmailSettingsModal,
+            addNewCategoryRuleCard,
+            saveEmailSettings
         };
     }
 

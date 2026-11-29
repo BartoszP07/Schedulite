@@ -376,5 +376,75 @@ describe("Schedulite Frontend — UI, Validation, Sorting & Edit Tests", () => {
             expect(timeInput.disabled).toBe(true);
         });
     });
+
+    describe("Adjustable Category Colour Rules Modal", () => {
+        test("allows adding, editing, deleting, and saving colour mapping rules", async () => {
+            const initialCategories = [
+                { category_key: "deadlines", label: "Deadlines", description: "Exams & coursework", colour: "#d50000" },
+                { category_key: "admin", label: "Admin", description: "Bills", colour: "#616161" }
+            ];
+
+            global.fetch = jest.fn((url, opts = {}) => {
+                if (url === "/api/email-categories" && (!opts.method || opts.method === "GET")) {
+                    return Promise.resolve({
+                        ok: true,
+                        json: async () => ({ categories: initialCategories, autoSyncInterval: 15 })
+                    });
+                }
+                if (url === "/api/email-categories" && opts.method === "PUT") {
+                    const parsed = JSON.parse(opts.body);
+                    return Promise.resolve({
+                        ok: true,
+                        json: async () => ({ success: true, categories: parsed.categories, autoSyncInterval: parsed.autoSyncInterval })
+                    });
+                }
+                return Promise.resolve({ ok: true, json: async () => ({}) });
+            });
+
+            // Open modal via button click
+            document.getElementById("email-settings-btn").click();
+            await new Promise((r) => setTimeout(r, 10));
+
+            let cards = document.querySelectorAll("#category-rules-container .category-rule-card");
+            expect(cards).toHaveLength(2);
+
+            // Delete second rule ("Admin")
+            cards[1].querySelector(".delete-category-rule-btn").click();
+            cards = document.querySelectorAll("#category-rules-container .category-rule-card");
+            expect(cards).toHaveLength(1);
+
+            // Add a new rule
+            document.getElementById("add-category-rule-btn").click();
+            cards = document.querySelectorAll("#category-rules-container .category-rule-card");
+            expect(cards).toHaveLength(2);
+
+            // Attempting to save with an empty new rule name shows validation error and does not PUT
+            const putCallsBefore = global.fetch.mock.calls.filter(([, o]) => o && o.method === "PUT").length;
+            document.getElementById("save-settings-btn").click();
+            await new Promise((r) => setTimeout(r, 10));
+            const errorEl = document.getElementById("category-rules-error");
+            expect(errorEl.classList.contains("hidden-btn")).toBe(false);
+            expect(global.fetch.mock.calls.filter(([, o]) => o && o.method === "PUT").length).toBe(putCallsBefore);
+
+            // Fill in the new rule and pick Sage (#33b679)
+            const newCard = cards[1];
+            newCard.querySelector(".category-rule-label-input").value = "Gym & Sports";
+            newCard.querySelector(".category-rule-desc-input").value = "Gym classes and bookings";
+            newCard.querySelector('.colour-swatch[data-colour="#33b679"]').click();
+
+            // Save rules
+            document.getElementById("save-settings-btn").click();
+            await new Promise((r) => setTimeout(r, 10));
+
+            const putCall = global.fetch.mock.calls.find(([u, o]) => u === "/api/email-categories" && o && o.method === "PUT");
+            expect(putCall).toBeDefined();
+            const sentPayload = JSON.parse(putCall[1].body);
+            expect(sentPayload.replace).toBe(true);
+            expect(sentPayload.categories).toEqual([
+                { category_key: "deadlines", label: "Deadlines", description: "Exams & coursework", colour: "#d50000" },
+                { category_key: "", label: "Gym & Sports", description: "Gym classes and bookings", colour: "#33b679" }
+            ]);
+        });
+    });
 });
 

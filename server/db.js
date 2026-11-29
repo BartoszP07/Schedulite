@@ -30,10 +30,13 @@ const DEFAULT_WEEK_PLANNER_PREFERENCES = [
     "- Leave at least 15-30 minutes travel/buffer between lectures, library, home, and gym, and never double-book over existing Google Calendar events."
 ].join("\n");
 
-function refreshEmailCategoriesCache() {
-    db.all(`SELECT category_key, label, description, colour FROM email_categories`, [], (err, rows) => {
-        if (!err && Array.isArray(rows) && rows.length > 0) {
+function refreshEmailCategoriesCache(callback) {
+    db.all(`SELECT category_key, label, description, colour FROM email_categories ORDER BY rowid ASC`, [], (err, rows) => {
+        if (!err && Array.isArray(rows)) {
             emailCategoriesCache.splice(0, emailCategoriesCache.length, ...rows);
+        }
+        if (typeof callback === "function") {
+            callback(err, emailCategoriesCache);
         }
     });
 }
@@ -124,22 +127,6 @@ function initDatabase({ onGoogleTokensReady, onAutoSyncSettingLoaded, onPlannerS
             db.run(`ALTER TABLE day_tasks ADD COLUMN colour TEXT DEFAULT ''`, () => {});
         });
 
-        // Table for customisable email AI categories and assigned colours
-        db.run(`CREATE TABLE IF NOT EXISTS email_categories (
-            category_key TEXT PRIMARY KEY,
-            label TEXT NOT NULL,
-            description TEXT NOT NULL,
-            colour TEXT NOT NULL
-        )`, () => {
-            const stmt = db.prepare(`INSERT OR IGNORE INTO email_categories (category_key, label, description, colour) VALUES (?, ?, ?, ?)`);
-            for (const cat of DEFAULT_EMAIL_CATEGORIES) {
-                stmt.run([cat.category_key, cat.label, cat.description, cat.colour]);
-            }
-            stmt.finalize(() => {
-                refreshEmailCategoriesCache();
-            });
-        });
-
         // Table for application settings (e.g. email auto sync interval)
         db.run(`CREATE TABLE IF NOT EXISTS app_settings (
             key TEXT PRIMARY KEY,
@@ -165,6 +152,39 @@ function initDatabase({ onGoogleTokensReady, onAutoSyncSettingLoaded, onPlannerS
                 if (typeof onPlannerSettingsReady === "function") {
                     onPlannerSettingsReady();
                 }
+            });
+        });
+
+        // Table for customisable email AI categories and assigned colours
+        db.run(`CREATE TABLE IF NOT EXISTS email_categories (
+            category_key TEXT PRIMARY KEY,
+            label TEXT NOT NULL,
+            description TEXT NOT NULL,
+            colour TEXT NOT NULL
+        )`, () => {
+            db.get(`SELECT value FROM app_settings WHERE key = 'email_categories_seeded'`, [], (seedErr, seedRow) => {
+                if (!seedErr && seedRow && seedRow.value === "1") {
+                    refreshEmailCategoriesCache();
+                    return;
+                }
+                db.get(`SELECT COUNT(*) AS cnt FROM email_categories`, [], (cntErr, cntRow) => {
+                    const existingCount = !cntErr && cntRow ? Number(cntRow.cnt) : 0;
+                    if (existingCount > 0) {
+                        db.run(`INSERT OR REPLACE INTO app_settings (key, value) VALUES ('email_categories_seeded', '1')`, () => {
+                            refreshEmailCategoriesCache();
+                        });
+                        return;
+                    }
+                    const stmt = db.prepare(`INSERT OR IGNORE INTO email_categories (category_key, label, description, colour) VALUES (?, ?, ?, ?)`);
+                    for (const cat of DEFAULT_EMAIL_CATEGORIES) {
+                        stmt.run([cat.category_key, cat.label, cat.description, cat.colour]);
+                    }
+                    stmt.finalize(() => {
+                        db.run(`INSERT OR REPLACE INTO app_settings (key, value) VALUES ('email_categories_seeded', '1')`, () => {
+                            refreshEmailCategoriesCache();
+                        });
+                    });
+                });
             });
         });
     });
