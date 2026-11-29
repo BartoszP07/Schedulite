@@ -105,7 +105,7 @@
             }
             if (statusBadge) {
                 const labels = {
-                    idle: callActive ? (isMuted ? "Muted" : "On Call") : "Ready",
+                    idle: callActive ? (isMuted ? "Muted" : "Active") : "Ready",
                     listening: "Listening...",
                     thinking: "Thinking...",
                     speaking: "Speaking..."
@@ -114,7 +114,7 @@
             }
             if (callOrbLabel) {
                 if (!callActive && nextState === "idle") {
-                    callOrbLabel.textContent = "Tap to Call";
+                    callOrbLabel.textContent = "Tap to Speak";
                 } else if (nextState === "listening") {
                     callOrbLabel.textContent = "Listening";
                 } else if (nextState === "thinking") {
@@ -124,11 +124,11 @@
                 } else if (isMuted) {
                     callOrbLabel.textContent = "Muted";
                 } else {
-                    callOrbLabel.textContent = "On Call";
+                    callOrbLabel.textContent = "Active";
                 }
             }
             if (callToggleBtn) {
-                callToggleBtn.textContent = callActive ? "End Call" : "Start Call";
+                callToggleBtn.textContent = callActive ? "Stop" : "Listen";
                 callToggleBtn.classList.toggle("voice-call-active", callActive);
             }
             if (muteBtn) {
@@ -528,7 +528,7 @@
             isMuted = false;
             stopRecognition();
             stopAudioPlayback();
-            setVisualState("idle", "Call ended.");
+            setVisualState("idle", "Stopped.");
         }
 
         function toggleCall() {
@@ -575,7 +575,7 @@
             interactionId = null;
             stopAudioPlayback();
             if (transcriptLog) {
-                transcriptLog.innerHTML = `<p class="voice-empty-hint">Tap <strong>Start Call</strong> or type below. Try: "What's on my schedule tomorrow?" or "Add gym at 9 PM Friday."</p>`;
+                transcriptLog.innerHTML = `<p class="voice-empty-hint">Tap <strong>Listen</strong> or type below. Try: "What's on my schedule tomorrow?" or "Add gym at 9 PM Friday."</p>`;
             }
             setVisualState(callActive ? state : "idle", "Conversation reset.");
         }

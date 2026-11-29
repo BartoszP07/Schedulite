@@ -291,8 +291,9 @@
 
 @media (max-width: 768px) {
     #voice-assistant-fab {
-        right: 1rem;
-        bottom: 4.8rem;
+        left: 1.15rem;
+        right: auto;
+        bottom: 1.25rem;
     }
 
     #voice-assistant-panel {
