@@ -731,11 +731,34 @@ async function synthesizeSpeech(text) {
     const arrayBuf = await response.arrayBuffer();
     const buffer = Buffer.from(arrayBuf);
     const rawContentType = (response.headers.get("content-type") || "").toLowerCase();
-    // piper-tts 1.2.0's Flask http_server returns raw WAV bytes with default "text/html", which breaks iOS Safari <audio>
-    const isRiffWav = buffer.length >= 4 && buffer.subarray(0, 4).toString("ascii") === "RIFF";
+    const isRiffWav = buffer.length >= 44 && buffer.subarray(0, 4).toString("ascii") === "RIFF";
+    const isMp3 = buffer.length >= 3 && (
+        buffer.subarray(0, 3).toString("ascii") === "ID3" ||
+        (buffer[0] === 0xff && (buffer[1] & 0xe0) === 0xe0)
+    );
+    const isOgg = buffer.length >= 4 && buffer.subarray(0, 4).toString("ascii") === "OggS";
+
+    if (!isRiffWav && !isMp3 && !isOgg && !rawContentType.startsWith("audio/")) {
+        const preview = buffer.subarray(0, 160).toString("utf8").replace(/\s+/g, " ");
+        throw new Error(`Piper TTS returned non-audio (${rawContentType || "unknown"}): ${preview}`);
+    }
+
+    // Repair streaming WAV headers (where RIFF/data sizes are 0 or 0xFFFFFFFF) so iOS Safari accepts them
+    if (isRiffWav) {
+        buffer.writeUInt32LE(buffer.length - 8, 4);
+        const dataIdx = buffer.indexOf("data", 12, "ascii");
+        if (dataIdx !== -1 && dataIdx + 8 <= buffer.length) {
+            buffer.writeUInt32LE(buffer.length - (dataIdx + 8), dataIdx + 4);
+        }
+    }
+
     const contentType = isRiffWav
         ? "audio/wav"
-        : (rawContentType.startsWith("audio/") ? rawContentType : "audio/wav");
+        : isMp3
+            ? "audio/mpeg"
+            : isOgg
+                ? "audio/ogg"
+                : rawContentType;
 
     return {
         available: true,

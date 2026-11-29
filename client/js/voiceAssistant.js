@@ -106,6 +106,61 @@
             return playbackAudioEl;
         }
 
+        function decodePcmWavToAudioBuffer(ctx, arrayBuffer) {
+            if (!ctx || !arrayBuffer || arrayBuffer.byteLength < 44) return null;
+            const view = new DataView(arrayBuffer);
+            const readAscii = (offset, len) => {
+                let s = "";
+                for (let i = 0; i < len; i++) s += String.fromCharCode(view.getUint8(offset + i));
+                return s;
+            };
+            if (readAscii(0, 4) !== "RIFF" || readAscii(8, 4) !== "WAVE") return null;
+
+            let offset = 12;
+            let audioFormat = 1;
+            let numChannels = 1;
+            let sampleRate = 22050;
+            let bitsPerSample = 16;
+            let dataOffset = -1;
+            let dataSize = 0;
+
+            while (offset + 8 <= view.byteLength) {
+                const chunkId = readAscii(offset, 4);
+                const chunkSize = view.getUint32(offset + 4, true);
+                if (chunkId === "fmt " && offset + 24 <= view.byteLength) {
+                    audioFormat = view.getUint16(offset + 8, true);
+                    numChannels = view.getUint16(offset + 10, true);
+                    sampleRate = view.getUint32(offset + 12, true);
+                    bitsPerSample = view.getUint16(offset + 22, true);
+                } else if (chunkId === "data") {
+                    dataOffset = offset + 8;
+                    dataSize = Math.min(chunkSize || (view.byteLength - dataOffset), view.byteLength - dataOffset);
+                    break;
+                }
+                offset += 8 + chunkSize + (chunkSize % 2);
+            }
+
+            if (audioFormat !== 1 || bitsPerSample !== 16 || dataOffset < 0 || dataSize <= 0) {
+                return null;
+            }
+
+            const bytesPerSample = 2;
+            const frameCount = Math.floor(dataSize / (numChannels * bytesPerSample));
+            if (frameCount <= 0) return null;
+
+            const audioBuffer = ctx.createBuffer(numChannels, frameCount, sampleRate);
+            for (let ch = 0; ch < numChannels; ch++) {
+                const channelData = audioBuffer.getChannelData(ch);
+                let bytePos = dataOffset + ch * bytesPerSample;
+                const stride = numChannels * bytesPerSample;
+                for (let i = 0; i < frameCount; i++) {
+                    channelData[i] = view.getInt16(bytePos, true) / 32768;
+                    bytePos += stride;
+                }
+            }
+            return audioBuffer;
+        }
+
         function sniffAudioMimeType(arrayBuffer, headerType) {
             const cleanHeader = String(headerType || "").toLowerCase().split(";")[0].trim();
             if (cleanHeader.startsWith("audio/")) return cleanHeader;
@@ -586,12 +641,15 @@
                                         debugReasons.push(`web:state-${ctx.state}`);
                                         return false;
                                     }
-                                    const decoded = await new Promise((resolve, reject) => {
-                                        const p = ctx.decodeAudioData(arrayBuffer.slice(0), resolve, reject);
-                                        if (p && typeof p.then === "function") {
-                                            p.then(resolve, reject);
-                                        }
-                                    });
+                                    let decoded = decodePcmWavToAudioBuffer(ctx, arrayBuffer);
+                                    if (!decoded) {
+                                        decoded = await new Promise((resolve, reject) => {
+                                            const p = ctx.decodeAudioData(arrayBuffer.slice(0), resolve, reject);
+                                            if (p && typeof p.then === "function") {
+                                                p.then(resolve, reject);
+                                            }
+                                        });
+                                    }
                                     if (controller && controller.signal.aborted) {
                                         return true;
                                     }
