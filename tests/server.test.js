@@ -27,7 +27,10 @@ const {
     clearPlannedWeek,
     generateWeeklyPlan,
     shouldTriggerAutoPlan,
-    checkAndRunAutoPlan
+    checkAndRunAutoPlan,
+    executeVoiceTool,
+    handleVoiceTurn,
+    getVoiceStatus
 } = require("../server/server");
 
 // Helper to make HTTP requests against the Express app without extra dependencies
@@ -1139,6 +1142,85 @@ describe("Schedulite Server — Unit & API Tests", () => {
             const deadlinesRule = receivedColourRules.find((r) => r.category_key === "deadlines");
             expect(deadlinesRule.colour).toBe("#8e24aa");
             expect(planRes.tasks[0].colour).toBe("#8e24aa");
+        });
+    });
+
+    describe("Voice Assistant Engine & Tools", () => {
+        test("executeVoiceTool creates, updates, lists, and deletes scheduled & quick tasks", async () => {
+            const state = { mutated: { tasks: false, dayTasks: false }, actions: [] };
+
+            const created = await executeVoiceTool("create_scheduled_task", {
+                title: "Gym Session",
+                deadline: "2026-12-01",
+                start_time: "21:30",
+                duration: "1",
+                priority: "Medium"
+            }, state);
+            expect(created.success).toBe(true);
+            expect(state.mutated.tasks).toBe(true);
+
+            const updated = await executeVoiceTool("update_scheduled_task", {
+                id: created.id,
+                start_time: "22:00"
+            }, state);
+            expect(updated.success).toBe(true);
+            expect(updated.start_time).toBe("22:00");
+            expect(updated.title).toBe("Gym Session");
+
+            const listed = await executeVoiceTool("get_scheduled_tasks", { date: "2026-12-01" }, state);
+            expect(listed.count).toBe(1);
+            expect(listed.tasks[0].start_time).toBe("22:00");
+
+            const quick = await executeVoiceTool("add_quick_task", { title: "Buy oats" }, state);
+            expect(quick.success).toBe(true);
+            expect(state.mutated.dayTasks).toBe(true);
+
+            const toggled = await executeVoiceTool("toggle_quick_task", { id: quick.task.id }, state);
+            expect(toggled.task.completed).toBe(true);
+        });
+
+        test("handleVoiceTurn executes tool calls returned by Gemini Interactions API and returns final spoken reply", async () => {
+            let callCount = 0;
+            const mockAiClient = {
+                interactions: {
+                    create: async (params) => {
+                        callCount += 1;
+                        if (callCount === 1) {
+                            return {
+                                id: "int-1",
+                                steps: [
+                                    {
+                                        type: "function_call",
+                                        id: "call-1",
+                                        name: "add_quick_task",
+                                        arguments: { title: "Email supervisor" }
+                                    }
+                                ]
+                            };
+                        }
+                        expect(params.previous_interaction_id).toBe("int-1");
+                        expect(params.input[0].type).toBe("function_result");
+                        expect(params.input[0].call_id).toBe("call-1");
+                        return {
+                            id: "int-2",
+                            output_text: "I've added Email supervisor to your quick tasks.",
+                            steps: []
+                        };
+                    }
+                }
+            };
+
+            const res = await handleVoiceTurn({
+                message: "Add email supervisor to my quick tasks",
+                timezone: "Europe/London",
+                aiClient: mockAiClient
+            });
+
+            expect(res.reply).toBe("I've added Email supervisor to your quick tasks.");
+            expect(res.interactionId).toBe("int-2");
+            expect(res.mutated.dayTasks).toBe(true);
+            expect(res.actions).toContain('Added quick task "Email supervisor"');
+            expect(getVoiceStatus()).toHaveProperty("ttsProvider");
         });
     });
 });

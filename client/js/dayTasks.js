@@ -390,6 +390,7 @@
         return {
             switchAppTab,
             renderDayTasks,
+            loadDayTasksFromServer,
             setDayTasksState: (items) => {
                 dayTasksState = Array.isArray(items) ? items : [];
                 renderDayTasks();

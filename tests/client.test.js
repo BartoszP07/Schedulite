@@ -500,5 +500,39 @@ describe("Schedulite Frontend — UI, Validation, Sorting & Edit Tests", () => {
             expect(menuBtn.classList.contains("needs-attention")).toBe(false);
         });
     });
+
+    describe("Voice Assistant Call UI", () => {
+        test("opens/closes voice panel and sends a command with action pills", async () => {
+            const fab = document.getElementById("voice-assistant-fab");
+            const panel = document.getElementById("voice-assistant-panel");
+
+            expect(panel.classList.contains("hidden-btn")).toBe(true);
+            fab.click();
+            expect(panel.classList.contains("hidden-btn")).toBe(false);
+
+            global.fetch = jest.fn(async (url) => {
+                if (url === "/api/voice/chat") {
+                    return {
+                        ok: true,
+                        json: async () => ({
+                            reply: "Scheduled Gym Session for Friday at 9 PM.",
+                            interactionId: "int-voice-1",
+                            actions: ['Scheduled "Gym Session"'],
+                            mutated: { tasks: false, dayTasks: false }
+                        })
+                    };
+                }
+                return { ok: false, status: 503, json: async () => ({ fallback: "browser" }) };
+            });
+
+            const res = await clientModule.voiceAssistantApi.sendMessageToAssistant("Schedule gym Friday at 9pm");
+            expect(res.interactionId).toBe("int-voice-1");
+            expect(document.getElementById("voice-transcript-log").textContent).toContain("Scheduled Gym Session for Friday at 9 PM.");
+            expect(document.getElementById("voice-transcript-log").textContent).toContain('✓ Scheduled "Gym Session"');
+
+            document.getElementById("voice-close-btn").click();
+            expect(panel.classList.contains("hidden-btn")).toBe(true);
+        });
+    });
 });
 

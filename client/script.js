@@ -10,6 +10,7 @@ const { initWeekPlanner } = isCommonJs ? require("./js/weekPlanner") : browserMo
 const { initGoogleSync } = isCommonJs ? require("./js/googleSync") : browserModules.googleSync;
 const { initDayTasks } = isCommonJs ? require("./js/dayTasks") : browserModules.dayTasks;
 const { initTheme } = isCommonJs ? require("./js/theme") : browserModules.theme;
+const { initVoiceAssistant } = isCommonJs ? require("./js/voiceAssistant") : browserModules.voiceAssistant;
 
 let googleSyncApi = null;
 let tasksApi = null;
@@ -39,6 +40,12 @@ const dayTasksApi = initDayTasks({
 });
 
 const themeApi = initTheme();
+
+const voiceAssistantApi = initVoiceAssistant({
+    utils,
+    onTasksMutated: () => tasksApi.loadTasksFromServer(),
+    onDayTasksMutated: () => dayTasksApi.loadDayTasksFromServer()
+});
 
 if (isCommonJs) {
     module.exports = {
@@ -75,6 +82,7 @@ if (isCommonJs) {
         setDayTasksState: dayTasksApi.setDayTasksState,
         computeLocalWeekRange: weekPlannerApi.computeLocalWeekRange,
         toggleRulesPanel: weekPlannerApi.toggleRulesPanel,
-        handleRescheduleWeek: weekPlannerApi.handleRescheduleWeek
+        handleRescheduleWeek: weekPlannerApi.handleRescheduleWeek,
+        voiceAssistantApi
     };
 }

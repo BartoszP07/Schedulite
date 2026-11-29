@@ -63,6 +63,13 @@ const tasksRouter = require("./routes/tasks");
 const dayTasksRouter = require("./routes/dayTasks");
 const googleRouter = require("./routes/google");
 const plannerRouter = require("./routes/planner");
+const voiceRouter = require("./routes/voice");
+const {
+    VOICE_TOOLS,
+    executeVoiceTool,
+    handleVoiceTurn,
+    getVoiceStatus
+} = require("./voiceAssistant");
 
 // Initialise SQLite schema and kick off saved OAuth + auto-sync setup
 initDatabase({
@@ -80,6 +87,7 @@ app.use(tasksRouter);
 app.use(dayTasksRouter);
 app.use(googleRouter);
 app.use(plannerRouter);
+app.use(voiceRouter);
 
 const SERVER_PORT = process.env.SERVER_PORT;
 
@@ -129,5 +137,9 @@ module.exports = {
     saveAutoPlanSettings,
     computeNextAutoPlanRun,
     shouldTriggerAutoPlan,
-    checkAndRunAutoPlan
+    checkAndRunAutoPlan,
+    VOICE_TOOLS,
+    executeVoiceTool,
+    handleVoiceTurn,
+    getVoiceStatus
 };

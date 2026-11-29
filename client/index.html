@@ -252,12 +252,62 @@
         </div>
     </div>
 
+    <!-- Voice Assistant Floating Button & Call Drawer -->
+    <button
+        type="button"
+        id="voice-assistant-fab"
+        aria-expanded="false"
+        aria-controls="voice-assistant-panel"
+        aria-label="Open voice assistant"
+        title="Talk to Schedulite"
+    >
+        <span aria-hidden="true">📞</span>
+        <span>Voice</span>
+    </button>
+
+    <section id="voice-assistant-panel" class="hidden-btn" role="dialog" aria-label="Schedulite Voice Assistant" data-voice-state="idle">
+        <div class="voice-panel-header">
+            <div class="voice-header-title-group">
+                <span class="voice-header-title">Schedulite Voice</span>
+                <span id="voice-status-badge" class="voice-pill-badge">Ready</span>
+                <span id="voice-tts-badge" class="voice-pill-badge">Browser Voice</span>
+            </div>
+            <div class="voice-header-actions">
+                <button type="button" id="voice-reset-btn" class="voice-icon-btn" title="Start a fresh conversation">Reset</button>
+                <button type="button" id="voice-close-btn" class="voice-icon-btn" aria-label="Close voice assistant">&times;</button>
+            </div>
+        </div>
+
+        <div class="voice-call-stage">
+            <button type="button" id="voice-call-orb" aria-label="Start or control voice call">
+                <span id="voice-orb-icon" aria-hidden="true">🎙️</span>
+                <span id="voice-orb-label">Tap to Call</span>
+            </button>
+            <p id="voice-live-caption" aria-live="polite"></p>
+            <div class="voice-call-controls">
+                <button type="button" id="voice-call-toggle-btn">Start Call</button>
+                <button type="button" id="voice-mute-btn" disabled>Mute</button>
+                <button type="button" id="voice-speaker-btn">Voice: On</button>
+            </div>
+        </div>
+
+        <div id="voice-transcript-log" aria-live="polite">
+            <p class="voice-empty-hint">Tap <strong>Start Call</strong> or type below. Try: "What's on my schedule tomorrow?" or "Add gym at 9 PM Friday."</p>
+        </div>
+
+        <form id="voice-text-form" autocomplete="off">
+            <input type="text" id="voice-text-input" placeholder="Type a command or question..." aria-label="Type a message to voice assistant">
+            <button type="submit" id="voice-text-send-btn">Send</button>
+        </form>
+    </section>
+
     <script src="js/utils.js"></script>
     <script src="js/tasks.js"></script>
     <script src="js/weekPlanner.js"></script>
     <script src="js/googleSync.js"></script>
     <script src="js/dayTasks.js"></script>
     <script src="js/theme.js"></script>
+    <script src="js/voiceAssistant.js"></script>
     <script src="script.js"></script>
 </body>
 </html>
