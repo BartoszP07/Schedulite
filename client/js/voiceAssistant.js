@@ -54,8 +54,41 @@
             (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
         );
 
-        // 44-byte silent WAV used to unlock iOS Safari audio playback inside a user tap gesture
-        const SILENT_WAV_DATA_URI = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+        let silentUnlockUrl = null;
+
+        // Build a 100% valid 50ms 16-bit 22050Hz mono PCM WAV Blob URL so iOS CoreAudio cleanly unlocks <audio>
+        function getSilentWavUrl() {
+            if (silentUnlockUrl) return silentUnlockUrl;
+            if (typeof ArrayBuffer === "undefined" || typeof DataView === "undefined" || typeof Blob === "undefined" || typeof URL === "undefined" || !URL.createObjectURL) {
+                return null;
+            }
+            const sampleRate = 22050;
+            const numSamples = 1100; // 50ms of silence
+            const dataSize = numSamples * 2;
+            const buffer = new ArrayBuffer(44 + dataSize);
+            const view = new DataView(buffer);
+            const writeAscii = (offset, str) => {
+                for (let i = 0; i < str.length; i++) {
+                    view.setUint8(offset + i, str.charCodeAt(i));
+                }
+            };
+            writeAscii(0, "RIFF");
+            view.setUint32(4, 36 + dataSize, true);
+            writeAscii(8, "WAVE");
+            writeAscii(12, "fmt ");
+            view.setUint32(16, 16, true); // PCM fmt chunk size = 16
+            view.setUint16(20, 1, true);  // AudioFormat = 1 (PCM)
+            view.setUint16(22, 1, true);  // NumChannels = 1
+            view.setUint32(24, sampleRate, true);
+            view.setUint32(28, sampleRate * 2, true); // ByteRate
+            view.setUint16(32, 2, true);  // BlockAlign
+            view.setUint16(34, 16, true); // BitsPerSample
+            writeAscii(36, "data");
+            view.setUint32(40, dataSize, true);
+            const blob = new Blob([buffer], { type: "audio/wav" });
+            silentUnlockUrl = URL.createObjectURL(blob);
+            return silentUnlockUrl;
+        }
 
         function ensurePlaybackAudioEl() {
             if (!playbackAudioEl && typeof document !== "undefined") {
@@ -135,24 +168,28 @@
                 } catch {}
             }
 
-            // 2. Also unlock persistent HTMLAudioElement as a backup (and so audio works even if iPhone silent switch is on)
+            // 2. Unlock persistent DOM HTMLAudioElement with a valid 50ms silent WAV (let it play to completion so iOS commits the gesture!)
             if (!audioUnlocked) {
-                audioUnlocked = true;
                 const audioEl = ensurePlaybackAudioEl();
-                if (audioEl) {
+                const unlockUrl = getSilentWavUrl();
+                if (audioEl && unlockUrl) {
                     try {
-                        audioEl.src = SILENT_WAV_DATA_URI;
+                        audioEl.src = unlockUrl;
                         audioEl.muted = false;
+                        audioEl.volume = 0.01;
                         const playPromise = audioEl.play();
                         if (playPromise && typeof playPromise.then === "function") {
                             playPromise.then(() => {
-                                try {
-                                    audioEl.pause();
-                                    audioEl.currentTime = 0;
-                                } catch {}
-                            }).catch(() => {});
+                                audioUnlocked = true;
+                            }).catch(() => {
+                                audioUnlocked = false;
+                            });
+                        } else {
+                            audioUnlocked = true;
                         }
-                    } catch {}
+                    } catch {
+                        audioUnlocked = false;
+                    }
                 }
             }
 
@@ -596,6 +633,9 @@
                 }
 
                 if (!speakerEnabled) return;
+                if (ttsModeBadge && serverTtsAvailable) {
+                    ttsModeBadge.textContent = "Browser Voice";
+                }
                 setVisualState("speaking", "Speaking...");
                 await speakWithBrowserFallback(text);
             } finally {
