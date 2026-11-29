@@ -19,6 +19,7 @@ const defaultAi = new GoogleGenAI({
 const PRIMARY_VOICE_MODEL = process.env.VOICE_ASSISTANT_MODEL || "gemini-4-hydrogen";
 const FALLBACK_VOICE_MODEL = "gemini-3.5-flash-lite";
 const MAX_TOOL_ROUNDS = 6;
+let cachedPiperRoute = null;
 
 function dbAll(sql, params = []) {
     return new Promise((resolve, reject) => {
@@ -712,59 +713,86 @@ async function synthesizeSpeech(text) {
     }
 
     // Default: Piper HTTP server (`python3 -m piper.http_server`)
-    // Newer versions accept POST / with JSON { text }, while some versions only accept GET /?text=...
-    let response = await fetch(`${ttsUrl}/`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: cleanText }),
-        signal: AbortSignal.timeout(15000)
-    });
-    if (response.status === 405) {
-        response = await fetch(`${ttsUrl}/?text=${encodeURIComponent(cleanText)}`, {
-            method: "GET",
-            signal: AbortSignal.timeout(15000)
-        });
-    }
-    if (!response.ok) {
-        throw new Error(`Piper TTS server responded with HTTP ${response.status}`);
-    }
-    const arrayBuf = await response.arrayBuffer();
-    const buffer = Buffer.from(arrayBuf);
-    const rawContentType = (response.headers.get("content-type") || "").toLowerCase();
-    const isRiffWav = buffer.length >= 44 && buffer.subarray(0, 4).toString("ascii") === "RIFF";
-    const isMp3 = buffer.length >= 3 && (
-        buffer.subarray(0, 3).toString("ascii") === "ID3" ||
-        (buffer[0] === 0xff && (buffer[1] & 0xe0) === 0xe0)
-    );
-    const isOgg = buffer.length >= 4 && buffer.subarray(0, 4).toString("ascii") === "OggS";
-
-    if (!isRiffWav && !isMp3 && !isOgg && !rawContentType.startsWith("audio/")) {
-        const preview = buffer.subarray(0, 160).toString("utf8").replace(/\s+/g, " ");
-        throw new Error(`Piper TTS returned non-audio (${rawContentType || "unknown"}): ${preview}`);
-    }
-
-    // Repair streaming WAV headers (where RIFF/data sizes are 0 or 0xFFFFFFFF) so iOS Safari accepts them
-    if (isRiffWav) {
-        buffer.writeUInt32LE(buffer.length - 8, 4);
-        const dataIdx = buffer.indexOf("data", 12, "ascii");
-        if (dataIdx !== -1 && dataIdx + 8 <= buffer.length) {
-            buffer.writeUInt32LE(buffer.length - (dataIdx + 8), dataIdx + 4);
+    // Different Piper versions expose POST /synthesize, POST /api/tts, POST /, or GET /?text=...
+    const piperCandidates = [
+        { key: "post-synthesize", method: "POST", path: "/synthesize" },
+        { key: "post-api-tts", method: "POST", path: "/api/tts" },
+        { key: "post-root", method: "POST", path: "/" },
+        { key: "get-root", method: "GET", path: "/" }
+    ];
+    if (cachedPiperRoute) {
+        const idx = piperCandidates.findIndex((c) => c.key === cachedPiperRoute);
+        if (idx > 0) {
+            const [hit] = piperCandidates.splice(idx, 1);
+            piperCandidates.unshift(hit);
         }
     }
 
-    const contentType = isRiffWav
-        ? "audio/wav"
-        : isMp3
-            ? "audio/mpeg"
-            : isOgg
-                ? "audio/ogg"
-                : rawContentType;
+    let lastError = "Piper TTS server did not return valid audio";
+    for (const candidate of piperCandidates) {
+        const url = candidate.method === "GET"
+            ? `${ttsUrl}${candidate.path}?text=${encodeURIComponent(cleanText)}`
+            : `${ttsUrl}${candidate.path}`;
+        const fetchOpts = candidate.method === "GET"
+            ? { method: "GET", signal: AbortSignal.timeout(15000) }
+            : {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ text: cleanText }),
+                signal: AbortSignal.timeout(15000)
+            };
 
-    return {
-        available: true,
-        contentType,
-        buffer
-    };
+        const response = await fetch(url, fetchOpts);
+        if (!response.ok) {
+            lastError = `${candidate.method} ${candidate.path} -> HTTP ${response.status}`;
+            if (response.status === 404 || response.status === 405) {
+                continue;
+            }
+            throw new Error(`Piper TTS server responded with HTTP ${response.status}`);
+        }
+
+        const arrayBuf = await response.arrayBuffer();
+        const buffer = Buffer.from(arrayBuf);
+        const rawContentType = (response.headers.get("content-type") || "").toLowerCase();
+        const isRiffWav = buffer.length >= 44 && buffer.subarray(0, 4).toString("ascii") === "RIFF";
+        const isMp3 = buffer.length >= 3 && (
+            buffer.subarray(0, 3).toString("ascii") === "ID3" ||
+            (buffer[0] === 0xff && (buffer[1] & 0xe0) === 0xe0)
+        );
+        const isOgg = buffer.length >= 4 && buffer.subarray(0, 4).toString("ascii") === "OggS";
+
+        if (!isRiffWav && !isMp3 && !isOgg && !rawContentType.startsWith("audio/")) {
+            const preview = buffer.subarray(0, 100).toString("utf8").replace(/\s+/g, " ");
+            lastError = `${candidate.method} ${candidate.path} returned non-audio (${rawContentType || "unknown"}): ${preview}`;
+            continue;
+        }
+
+        // Repair streaming WAV headers (where RIFF/data sizes are 0 or 0xFFFFFFFF) so iOS Safari accepts them
+        if (isRiffWav) {
+            buffer.writeUInt32LE(buffer.length - 8, 4);
+            const dataIdx = buffer.indexOf("data", 12, "ascii");
+            if (dataIdx !== -1 && dataIdx + 8 <= buffer.length) {
+                buffer.writeUInt32LE(buffer.length - (dataIdx + 8), dataIdx + 4);
+            }
+        }
+
+        cachedPiperRoute = candidate.key;
+        const contentType = isRiffWav
+            ? "audio/wav"
+            : isMp3
+                ? "audio/mpeg"
+                : isOgg
+                    ? "audio/ogg"
+                    : rawContentType;
+
+        return {
+            available: true,
+            contentType,
+            buffer
+        };
+    }
+
+    throw new Error(`Piper TTS failed (${lastError})`);
 }
 
 module.exports = {
