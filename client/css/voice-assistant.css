@@ -72,7 +72,7 @@ body.voice-assistant-open #voice-assistant-backdrop {
 }
 
 #voice-assistant-panel.hidden-btn {
-    display: flex;
+    display: flex !important;
     transform: translateY(18px) scale(0.96);
     opacity: 0;
     visibility: hidden;
@@ -387,6 +387,7 @@ body.email-settings-open #voice-assistant-backdrop {
     }
 
     #voice-assistant-panel.hidden-btn {
+        display: flex !important;
         transform: translateY(105%);
         opacity: 1;
         visibility: hidden;
