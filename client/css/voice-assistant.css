@@ -54,8 +54,9 @@ body.voice-assistant-open #voice-assistant-backdrop {
     position: fixed;
     right: 1.5rem;
     bottom: 5.2rem;
-    width: min(390px, calc(100vw - 2rem));
-    max-height: min(620px, calc(100vh - 7rem));
+    width: min(440px, calc(100vw - 2rem));
+    height: min(740px, calc(100vh - 6.5rem));
+    max-height: calc(100vh - 6.5rem);
     z-index: 960;
     display: flex;
     flex-direction: column;
@@ -239,13 +240,12 @@ body.voice-assistant-open #voice-assistant-backdrop {
 
 #voice-transcript-log {
     flex: 1;
-    min-height: 140px;
-    max-height: 220px;
+    min-height: 0;
     overflow-y: auto;
-    padding: 0.75rem 0.9rem;
+    padding: 0.85rem 1rem;
     display: flex;
     flex-direction: column;
-    gap: 0.55rem;
+    gap: 0.6rem;
     background-color: var(--background-colour);
 }
 
@@ -375,7 +375,10 @@ body.email-settings-open #voice-assistant-backdrop {
         right: 0;
         bottom: 0;
         width: 100%;
-        max-height: 88vh;
+        height: 92vh;
+        height: 92dvh;
+        max-height: 92vh;
+        max-height: 92dvh;
         border: none;
         border-top: var(--border-width) solid var(--border-colour);
         border-radius: 1.35rem 1.35rem 0 0;
@@ -395,6 +398,8 @@ body.email-settings-open #voice-assistant-backdrop {
     }
 
     #voice-transcript-log {
-        max-height: 36vh;
+        flex: 1;
+        min-height: 0;
+        max-height: none;
     }
 }
