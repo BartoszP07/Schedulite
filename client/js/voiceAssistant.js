@@ -10,6 +10,7 @@
         const isTestEnv = Boolean(utils && utils.isTestEnv);
 
         const fabBtn = document.getElementById("voice-assistant-fab");
+        const backdropEl = document.getElementById("voice-assistant-backdrop");
         const panelEl = document.getElementById("voice-assistant-panel");
         const closeBtn = document.getElementById("voice-close-btn");
         const resetBtn = document.getElementById("voice-reset-btn");
@@ -954,12 +955,18 @@
             isOpen = true;
             if (panelEl) panelEl.classList.remove("hidden-btn");
             if (fabBtn) fabBtn.setAttribute("aria-expanded", "true");
+            if (typeof document !== "undefined" && document.body) {
+                document.body.classList.add("voice-assistant-open");
+            }
         }
 
         function closePanel() {
             isOpen = false;
             if (panelEl) panelEl.classList.add("hidden-btn");
             if (fabBtn) fabBtn.setAttribute("aria-expanded", "false");
+            if (typeof document !== "undefined" && document.body) {
+                document.body.classList.remove("voice-assistant-open");
+            }
         }
 
         function resetConversation() {
@@ -999,6 +1006,14 @@
             });
         }
         if (closeBtn) closeBtn.addEventListener("click", closePanel);
+        if (backdropEl) backdropEl.addEventListener("click", closePanel);
+        if (typeof document !== "undefined") {
+            document.addEventListener("keydown", (event) => {
+                if (event.key === "Escape" && isOpen) {
+                    closePanel();
+                }
+            });
+        }
         if (resetBtn) resetBtn.addEventListener("click", resetConversation);
         if (callToggleBtn) callToggleBtn.addEventListener("click", toggleCall);
         if (callOrbBtn) callOrbBtn.addEventListener("click", interruptAndListen);
