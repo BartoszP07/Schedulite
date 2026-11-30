@@ -490,14 +490,31 @@ async function executeVoiceTool(name, args = {}, state = { mutated: { tasks: fal
             }
             const timeMin = `${fromDate}T00:00:00Z`;
             const timeMax = `${toDate}T23:59:59Z`;
-            const events = await listGoogleCalendarEvents(timeMin, timeMax);
-            const simplified = (events || []).map((ev) => ({
+            const calResult = await listGoogleCalendarEvents(timeMin, timeMax);
+            if (!calResult || calResult.connected === false) {
+                return {
+                    connected: false,
+                    expired: Boolean(calResult && calResult.expired),
+                    error: (calResult && calResult.error) || "Google Calendar is not connected."
+                };
+            }
+            const rawEvents = Array.isArray(calResult)
+                ? calResult
+                : (Array.isArray(calResult.events) ? calResult.events : []);
+            const simplified = rawEvents.map((ev) => ({
                 summary: ev.summary || "(Untitled)",
-                start: ev.start?.dateTime || ev.start?.date || "",
-                end: ev.end?.dateTime || ev.end?.date || "",
-                location: ev.location || ""
+                start: typeof ev.start === "string" ? ev.start : (ev.start?.dateTime || ev.start?.date || ""),
+                end: typeof ev.end === "string" ? ev.end : (ev.end?.dateTime || ev.end?.date || ""),
+                location: ev.location || "",
+                calendar: ev.calendarName || "",
+                isAllDay: Boolean(ev.isAllDay)
             }));
-            return { count: simplified.length, events: simplified };
+            return {
+                connected: true,
+                calendarsChecked: calResult.calendarsChecked || 1,
+                count: simplified.length,
+                events: simplified
+            };
         }
 
         case "run_week_planner": {
