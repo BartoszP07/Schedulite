@@ -9,14 +9,23 @@
     function initTheme() {
         const themeToggleBtn = document.getElementById("theme-toggle-btn");
 
+        const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+
         function applyTheme(isDark) {
-            document.body.classList.toggle("dark-mode", Boolean(isDark));
+            const darkEnabled = Boolean(isDark);
+            document.body.classList.toggle("dark-mode", darkEnabled);
+
             if (themeToggleBtn) {
-                themeToggleBtn.textContent = isDark ? "☀️ Light" : "🌙 Dark";
-                themeToggleBtn.setAttribute("aria-pressed", String(Boolean(isDark)));
+                themeToggleBtn.textContent = darkEnabled ? "☀️ Light" : "🌙 Dark";
+                themeToggleBtn.setAttribute("aria-pressed", String(darkEnabled));
             }
+
+            if (themeColorMeta) {
+                themeColorMeta.setAttribute("content", darkEnabled ? "#121317" : "#ffffff");
+            }
+
             try {
-                localStorage.setItem("schedulite_theme", isDark ? "dark" : "light");
+                localStorage.setItem("schedulite_theme", darkEnabled ? "dark" : "light");
             } catch (_) {
                 // Ignore storage errors
             }

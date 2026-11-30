@@ -56,7 +56,10 @@
 /* Mobile responsiveness */
 @media (max-width: 768px) {
     body {
-        padding: 1rem 0.85rem 5.5rem 0.85rem;
+        padding-top: calc(1rem + env(safe-area-inset-top));
+        padding-right: calc(0.85rem + env(safe-area-inset-right));
+        padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+        padding-left: calc(0.85rem + env(safe-area-inset-left));
         overflow-x: hidden;
     }
 
