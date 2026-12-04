@@ -6,7 +6,7 @@
         root.ScheduliteModules.tasks = factory();
     }
 })(typeof window !== "undefined" ? window : globalThis, function () {
-    function initTasks({ utils, onTaskMutated }) {
+    function initTasks({ utils, onTaskMutated, deleteFeedback }) {
         const {
             isTestEnv,
             DEFAULT_TASK_COLOUR,
@@ -19,6 +19,8 @@
             buildColourSwatches,
             createFieldWrapper
         } = utils;
+
+        const pendingDeletions = new Map();
 
         // Mobile bottom-sheet drawer controls for "New Task"
         const openCreateTaskBtn = document.getElementById("open-create-task-btn");
@@ -458,10 +460,22 @@
             exitTaskEditMode(article, originalData);
         }
 
-        async function deleteTaskFromServer(taskId) {
-            const response = await fetch(`/api/delete-task/${encodeURIComponent(taskId)}`, {
+        async function deleteTaskFromServer(taskId, options = {}) {
+            const fetchOptions = {
                 method: "DELETE"
-            });
+            };
+            if (options.keepalive) {
+                fetchOptions.keepalive = true;
+            }
+
+            const response = await fetch(`/api/delete-task/${encodeURIComponent(taskId)}`, fetchOptions);
+
+            if (options.keepalive) {
+                if (!response.ok) {
+                    throw new Error("Failed to delete task");
+                }
+                return null;
+            }
 
             const result = await response.json();
             if (!response.ok) {
@@ -495,17 +509,94 @@
             updateTaskSummaryAndFilters();
         }
 
-        async function handleDeleteTask(article) {
+        function restoreDeletedTaskArticle(article) {
+            if (!taskHolderDiv || !article) return;
+
+            if (!article.isConnected) {
+                taskHolderDiv.appendChild(article);
+            }
+            sortScheduledTasks();
+
+            if (!isTestEnv) {
+                article.classList.remove("task-restored-highlight");
+                void article.offsetWidth;
+                article.classList.add("task-restored-highlight");
+                setTimeout(() => {
+                    article.classList.remove("task-restored-highlight");
+                }, 650);
+            }
+        }
+
+        async function handleDeleteTask(article, triggerButton = null) {
+            if (!article) return;
+            if (deleteFeedback && deleteFeedback.isConfirmModalOpen()) {
+                return;
+            }
+
+            const rawData = article.classList.contains("is-editing") && article._originalTaskData
+                ? { ...article._originalTaskData }
+                : extractTaskData(article);
+
             const taskId = article.dataset.taskId;
-            if (taskId) {
-                try {
-                    await deleteTaskFromServer(taskId);
-                } catch (error) {
-                    console.error("Error deleting task on server:", error);
+            const taskData = {
+                ...rawData,
+                id: taskId,
+                is_planner_task: article.dataset.isPlannerTask === "1"
+            };
+
+            if (deleteFeedback) {
+                const confirmed = await deleteFeedback.openDeleteConfirmModal(taskData, triggerButton);
+                if (!confirmed) {
+                    return;
                 }
             }
+
+            if (article.classList.contains("is-editing")) {
+                exitTaskEditMode(article, taskData);
+            }
+
             article.remove();
             updateTaskSummaryAndFilters();
+
+            if (!deleteFeedback) {
+                if (taskId) {
+                    try {
+                        await deleteTaskFromServer(taskId);
+                    } catch (error) {
+                        console.error("Error deleting task on server:", error);
+                    }
+                }
+                return;
+            }
+
+            if (taskId) {
+                pendingDeletions.set(String(taskId), { article, taskData });
+            }
+
+            deleteFeedback.showUndoToast({
+                message: `Deleted "${taskData.title || "Untitled Task"}"`,
+                colour: taskData.colour || DEFAULT_TASK_COLOUR,
+                durationMs: 5000,
+                onUndo: () => {
+                    if (taskId) {
+                        pendingDeletions.delete(String(taskId));
+                    }
+                    restoreDeletedTaskArticle(article);
+                },
+                onCommit: async ({ useKeepalive = false } = {}) => {
+                    if (taskId) {
+                        pendingDeletions.delete(String(taskId));
+                        try {
+                            await deleteTaskFromServer(taskId, { keepalive: Boolean(useKeepalive) });
+                        } catch (error) {
+                            console.error("Error deleting task on server:", error);
+                            if (!useKeepalive) {
+                                restoreDeletedTaskArticle(article);
+                            }
+                        }
+                    }
+                }
+            });
         }
 
         if (taskHolderDiv) {
@@ -535,7 +626,7 @@
                     } else if (button.id === "complete-task-btn" || button.classList.contains("complete")) {
                         handleCompleteTask(article);
                     } else if (button.id === "delete-task-btn" || button.classList.contains("delete")) {
-                        handleDeleteTask(article);
+                        handleDeleteTask(article, button);
                     }
                     return;
                 }
@@ -701,6 +792,9 @@
                 taskHolderDiv.querySelectorAll(".task-article").forEach((el) => el.remove());
 
                 tasks.forEach((task) => {
+                    if (task.id !== undefined && pendingDeletions.has(String(task.id))) {
+                        return;
+                    }
                     const article = createTaskArticleElement({
                         id: task.id,
                         title: task.title || "",
@@ -814,6 +908,7 @@
             getNewTaskValidation,
             updateScheduleButtonState,
             handleCreateTask,
+            handleDeleteTask,
             loadTasksFromServer
         };
     }

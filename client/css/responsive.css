@@ -394,4 +394,31 @@
     #clear-week-plan-btn {
         flex: 1;
     }
+
+    #undo-toast {
+        bottom: calc(5.2rem + env(safe-area-inset-bottom, 0px));
+        width: calc(100vw - 1.7rem);
+    }
+
+    #delete-confirm-modal {
+        max-width: 100%;
+    }
+
+    .confirm-modal-header {
+        padding: 0.9rem 1rem;
+    }
+
+    .confirm-modal-body {
+        padding: 1rem;
+    }
+
+    .confirm-modal-actions {
+        padding: 0.85rem 1rem;
+    }
+
+    .confirm-cancel-btn,
+    .confirm-danger-btn {
+        flex: 1;
+        min-height: 2.75rem;
+    }
 }

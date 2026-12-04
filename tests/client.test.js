@@ -534,5 +534,218 @@ describe("Schedulite Frontend — UI, Validation, Sorting & Edit Tests", () => {
             expect(panel.classList.contains("hidden-btn")).toBe(true);
         });
     });
+
+    describe("Delete Event Warning Modal & 5-Second Undo Toast", () => {
+        beforeEach(() => {
+            jest.useFakeTimers();
+            global.fetch = jest.fn(async () => ({
+                ok: true,
+                json: async () => ({ message: "Task successfully deleted" })
+            }));
+        });
+
+        afterEach(() => {
+            jest.useRealTimers();
+            delete global.fetch;
+        });
+
+        function createSampleTask(overrides = {}) {
+            const holder = document.getElementById("task-holder-div");
+            const article = clientModule.createTaskArticleElement({
+                id: 42,
+                title: "COMP2261 Lab Submission",
+                description: "Upload practical report",
+                priority: "High",
+                deadline: "2026-12-15",
+                start_time: "14:00",
+                duration: "2",
+                colour: "#d50000",
+                ...overrides
+            });
+            holder.appendChild(article);
+            clientModule.sortScheduledTasks();
+            return article;
+        }
+
+        async function flushMicrotasks() {
+            await Promise.resolve();
+            await Promise.resolve();
+        }
+
+        test("clicking Delete opens warning modal with event details without removing task or calling fetch", () => {
+            const article = createSampleTask();
+            const deleteBtn = article.querySelector("#delete-task-btn");
+
+            deleteBtn.click();
+
+            const backdrop = document.getElementById("delete-confirm-backdrop");
+            expect(backdrop.classList.contains("open")).toBe(true);
+            expect(backdrop.getAttribute("aria-hidden")).toBe("false");
+            expect(document.documentElement.classList.contains("delete-confirm-open")).toBe(true);
+            expect(document.body.classList.contains("delete-confirm-open")).toBe(true);
+
+            expect(document.getElementById("delete-confirm-event-title").textContent).toBe("COMP2261 Lab Submission");
+            expect(document.getElementById("delete-confirm-event-meta").textContent).toBe("2026-12-15 · 14:00 – 16:00");
+            expect(document.getElementById("delete-confirm-event-priority").textContent).toBe("High");
+            expect(document.getElementById("delete-confirm-preview").style.getPropertyValue("--confirm-event-colour")).toBe("#d50000");
+
+            expect(article.isConnected).toBe(true);
+            expect(global.fetch).not.toHaveBeenCalled();
+        });
+
+        test("cancelling via Keep Event button, Escape key, or backdrop preserves the event and makes 0 DELETE requests", async () => {
+            const article = createSampleTask();
+            const deleteBtn = article.querySelector("#delete-task-btn");
+            const backdrop = document.getElementById("delete-confirm-backdrop");
+
+            // 1. Cancel via Keep Event button
+            deleteBtn.click();
+            expect(backdrop.classList.contains("open")).toBe(true);
+            document.getElementById("delete-confirm-cancel-btn").click();
+            await flushMicrotasks();
+
+            expect(backdrop.classList.contains("open")).toBe(false);
+            expect(document.body.classList.contains("delete-confirm-open")).toBe(false);
+            expect(article.isConnected).toBe(true);
+
+            // 2. Cancel via Escape key
+            deleteBtn.click();
+            expect(backdrop.classList.contains("open")).toBe(true);
+            document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+            await flushMicrotasks();
+
+            expect(backdrop.classList.contains("open")).toBe(false);
+            expect(article.isConnected).toBe(true);
+
+            // 3. Cancel via clicking backdrop directly
+            deleteBtn.click();
+            expect(backdrop.classList.contains("open")).toBe(true);
+            backdrop.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+            await flushMicrotasks();
+
+            expect(backdrop.classList.contains("open")).toBe(false);
+            expect(article.isConnected).toBe(true);
+            expect(global.fetch).not.toHaveBeenCalled();
+        });
+
+        test("confirming deletion removes the event, shows 5-second Undo toast, and delays DELETE until timer expires", async () => {
+            const article = createSampleTask();
+            article.querySelector("#delete-task-btn").click();
+
+            document.getElementById("delete-confirm-confirm-btn").click();
+            await flushMicrotasks();
+
+            expect(document.getElementById("delete-confirm-backdrop").classList.contains("open")).toBe(false);
+            expect(article.isConnected).toBe(false);
+            expect(document.getElementById("tasks-summary-badge").textContent).toBe("0 tasks · 0 hrs");
+
+            const toast = document.getElementById("undo-toast");
+            expect(toast.classList.contains("hidden-btn")).toBe(false);
+            expect(document.getElementById("undo-toast-text").textContent).toBe('Deleted "COMP2261 Lab Submission"');
+            expect(document.getElementById("undo-toast-countdown").textContent).toBe("5s");
+            expect(global.fetch).not.toHaveBeenCalled();
+
+            // Advance 2 seconds -> still waiting, countdown updates
+            jest.advanceTimersByTime(2000);
+            expect(document.getElementById("undo-toast-countdown").textContent).toBe("3s");
+            expect(global.fetch).not.toHaveBeenCalled();
+
+            // Advance remaining 3 seconds -> commits DELETE
+            jest.advanceTimersByTime(3000);
+            await flushMicrotasks();
+
+            expect(toast.classList.contains("hidden-btn")).toBe(true);
+            expect(global.fetch).toHaveBeenCalledTimes(1);
+            expect(global.fetch).toHaveBeenCalledWith("/api/delete-task/42", { method: "DELETE" });
+        });
+
+        test("clicking Undo within 5 seconds restores the event in sorted order and prevents any DELETE request", async () => {
+            const laterArticle = createSampleTask({
+                id: 101,
+                title: "Later Event",
+                deadline: "2026-12-20",
+                start_time: "10:00",
+                duration: "1",
+                priority: "Low"
+            });
+            const earlierArticle = createSampleTask({
+                id: 100,
+                title: "Earlier Event",
+                deadline: "2026-12-10",
+                start_time: "09:00",
+                duration: "2",
+                priority: "High"
+            });
+
+            earlierArticle.querySelector("#delete-task-btn").click();
+            document.getElementById("delete-confirm-confirm-btn").click();
+            await flushMicrotasks();
+
+            expect(earlierArticle.isConnected).toBe(false);
+            expect(document.getElementById("tasks-summary-badge").textContent).toBe("1 task · 1 hrs");
+
+            jest.advanceTimersByTime(2000);
+            document.getElementById("undo-toast-btn").click();
+            await flushMicrotasks();
+
+            expect(document.getElementById("undo-toast").classList.contains("hidden-btn")).toBe(true);
+            expect(earlierArticle.isConnected).toBe(true);
+            expect(laterArticle.isConnected).toBe(true);
+
+            const titles = Array.from(document.querySelectorAll("#task-holder-div .task-article")).map(
+                (el) => el.dataset.title
+            );
+            expect(titles).toEqual(["Earlier Event", "Later Event"]);
+            expect(document.getElementById("tasks-summary-badge").textContent).toBe("2 tasks · 3 hrs");
+
+            // Advancing well past 5 seconds must not trigger any DELETE
+            jest.advanceTimersByTime(6000);
+            await flushMicrotasks();
+            expect(global.fetch).not.toHaveBeenCalled();
+        });
+
+        test("confirming a second deletion commits the first deletion immediately and starts a fresh 5s toast", async () => {
+            const firstArticle = createSampleTask({ id: 201, title: "First Event" });
+            const secondArticle = createSampleTask({ id: 202, title: "Second Event", deadline: "2026-12-16" });
+
+            firstArticle.querySelector("#delete-task-btn").click();
+            document.getElementById("delete-confirm-confirm-btn").click();
+            await flushMicrotasks();
+
+            expect(global.fetch).not.toHaveBeenCalled();
+
+            jest.advanceTimersByTime(2000);
+            secondArticle.querySelector("#delete-task-btn").click();
+            document.getElementById("delete-confirm-confirm-btn").click();
+            await flushMicrotasks();
+
+            expect(global.fetch).toHaveBeenCalledTimes(1);
+            expect(global.fetch).toHaveBeenCalledWith("/api/delete-task/201", { method: "DELETE" });
+            expect(document.getElementById("undo-toast-text").textContent).toBe('Deleted "Second Event"');
+            expect(document.getElementById("undo-toast-countdown").textContent).toBe("5s");
+
+            jest.advanceTimersByTime(5000);
+            await flushMicrotasks();
+
+            expect(global.fetch).toHaveBeenCalledTimes(2);
+            expect(global.fetch).toHaveBeenLastCalledWith("/api/delete-task/202", { method: "DELETE" });
+        });
+
+        test("dismissing the Undo toast immediately commits the pending deletion", async () => {
+            const article = createSampleTask({ id: 303, title: "Dismissed Event" });
+            article.querySelector("#delete-task-btn").click();
+            document.getElementById("delete-confirm-confirm-btn").click();
+            await flushMicrotasks();
+
+            expect(global.fetch).not.toHaveBeenCalled();
+
+            document.getElementById("undo-toast-close-btn").click();
+            await flushMicrotasks();
+
+            expect(document.getElementById("undo-toast").classList.contains("hidden-btn")).toBe(true);
+            expect(global.fetch).toHaveBeenCalledTimes(1);
+            expect(global.fetch).toHaveBeenCalledWith("/api/delete-task/303", { method: "DELETE" });
+        });
+    });
 });
 

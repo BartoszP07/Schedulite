@@ -5,6 +5,7 @@ const isCommonJs = typeof module !== "undefined" && module.exports;
 const browserModules = typeof window !== "undefined" ? (window.ScheduliteModules || {}) : {};
 
 const utils = isCommonJs ? require("./js/utils") : browserModules.utils;
+const { initDeleteFeedback } = isCommonJs ? require("./js/deleteFeedback") : browserModules.deleteFeedback;
 const { initTasks } = isCommonJs ? require("./js/tasks") : browserModules.tasks;
 const { initWeekPlanner } = isCommonJs ? require("./js/weekPlanner") : browserModules.weekPlanner;
 const { initGoogleSync } = isCommonJs ? require("./js/googleSync") : browserModules.googleSync;
@@ -15,8 +16,11 @@ const { initVoiceAssistant } = isCommonJs ? require("./js/voiceAssistant") : bro
 let googleSyncApi = null;
 let tasksApi = null;
 
+const deleteFeedbackApi = initDeleteFeedback({ utils });
+
 tasksApi = initTasks({
     utils,
+    deleteFeedback: deleteFeedbackApi,
     onTaskMutated: () => {
         if (googleSyncApi) {
             googleSyncApi.checkGoogleConnectionStatus();
@@ -68,6 +72,8 @@ if (isCommonJs) {
         getNewTaskValidation: tasksApi.getNewTaskValidation,
         updateScheduleButtonState: tasksApi.updateScheduleButtonState,
         handleCreateTask: tasksApi.handleCreateTask,
+        handleDeleteTask: tasksApi.handleDeleteTask,
+        deleteFeedbackApi,
         setGoogleButtonConnected: googleSyncApi.setGoogleButtonConnected,
         setGoogleButtonExpired: googleSyncApi.setGoogleButtonExpired,
         setGoogleButtonDisconnected: googleSyncApi.setGoogleButtonDisconnected,

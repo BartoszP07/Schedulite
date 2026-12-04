@@ -261,6 +261,63 @@
         </div>
     </div>
 
+    <!-- Delete Event Warning Confirmation Modal -->
+    <div id="delete-confirm-backdrop" class="confirm-modal-backdrop" role="alertdialog" aria-modal="true" aria-hidden="true" aria-labelledby="delete-confirm-title" aria-describedby="delete-confirm-message">
+        <div id="delete-confirm-modal" class="confirm-modal">
+            <div class="confirm-warning-stripe" aria-hidden="true"></div>
+            <div class="confirm-modal-header">
+                <div class="confirm-header-title-group">
+                    <span class="confirm-warning-icon-badge" aria-hidden="true">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                            <line x1="12" y1="9" x2="12" y2="13"></line>
+                            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                        </svg>
+                    </span>
+                    <div class="confirm-header-titles">
+                        <span class="confirm-warning-tag">Warning</span>
+                        <h2 id="delete-confirm-title">Delete this event?</h2>
+                    </div>
+                </div>
+                <button type="button" id="close-delete-confirm-btn" class="close-modal-btn" aria-label="Cancel deletion">&times;</button>
+            </div>
+
+            <div class="confirm-modal-body">
+                <div id="delete-confirm-preview" class="confirm-event-preview">
+                    <div class="confirm-event-details">
+                        <p id="delete-confirm-event-title" class="confirm-event-title"></p>
+                        <p id="delete-confirm-event-meta" class="confirm-event-meta"></p>
+                    </div>
+                    <span id="delete-confirm-event-priority" class="priority-text low-priority">Low</span>
+                </div>
+                <p id="delete-confirm-message" class="confirm-warning-text">This will remove the event from Schedulite and its linked Google Calendar entry. You'll have 5 seconds to undo after deleting.</p>
+            </div>
+
+            <div class="confirm-modal-actions">
+                <button type="button" id="delete-confirm-cancel-btn" class="confirm-cancel-btn">Keep Event</button>
+                <button type="button" id="delete-confirm-confirm-btn" class="confirm-danger-btn">Delete Event</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 5-Second Undo Toast -->
+    <div id="undo-toast" class="undo-toast hidden-btn" role="status" aria-live="polite" aria-atomic="true">
+        <div class="undo-toast-content">
+            <span id="undo-toast-dot" class="undo-toast-dot" aria-hidden="true"></span>
+            <div class="undo-toast-copy">
+                <span id="undo-toast-text" class="undo-toast-text">Event deleted</span>
+                <span id="undo-toast-countdown" class="undo-toast-countdown">5s</span>
+            </div>
+            <div class="undo-toast-actions">
+                <button type="button" id="undo-toast-btn" class="undo-toast-btn">Undo</button>
+                <button type="button" id="undo-toast-close-btn" class="undo-toast-close-btn" aria-label="Dismiss notification">&times;</button>
+            </div>
+        </div>
+        <div class="undo-toast-progress-track" aria-hidden="true">
+            <div id="undo-toast-progress" class="undo-toast-progress-bar"></div>
+        </div>
+    </div>
+
     <!-- AI Assistant Floating Button & Drawer -->
     <button
         type="button"
@@ -313,6 +370,7 @@
     </section>
 
     <script src="js/utils.js"></script>
+    <script src="js/deleteFeedback.js"></script>
     <script src="js/tasks.js"></script>
     <script src="js/weekPlanner.js"></script>
     <script src="js/googleSync.js"></script>

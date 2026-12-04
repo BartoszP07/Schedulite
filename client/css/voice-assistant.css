@@ -338,7 +338,10 @@ body.mobile-sheet-open #voice-assistant-panel,
 body.mobile-sheet-open #voice-assistant-backdrop,
 body.email-settings-open #voice-assistant-fab,
 body.email-settings-open #voice-assistant-panel,
-body.email-settings-open #voice-assistant-backdrop {
+body.email-settings-open #voice-assistant-backdrop,
+body.delete-confirm-open #voice-assistant-fab,
+body.delete-confirm-open #voice-assistant-panel,
+body.delete-confirm-open #voice-assistant-backdrop {
     display: none;
 }
 

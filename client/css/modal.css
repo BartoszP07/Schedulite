@@ -235,3 +235,485 @@ body.email-settings-open {
     color: var(--badge-text-colour);
     font-weight: 700;
 }
+
+/* Delete Event Warning Confirmation Modal */
+html.delete-confirm-open,
+body.delete-confirm-open {
+    overflow: hidden;
+    overscroll-behavior: none;
+}
+
+#delete-confirm-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background-color: rgba(0, 0, 0, 0.54);
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    z-index: 1050;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    overscroll-behavior: none;
+}
+
+#delete-confirm-backdrop.open {
+    display: flex;
+    animation: confirmBackdropIn 0.2s ease-out forwards;
+}
+
+#delete-confirm-backdrop.closing {
+    display: flex;
+    animation: confirmBackdropOut 0.16s ease-in forwards;
+    pointer-events: none;
+}
+
+@keyframes confirmBackdropIn {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes confirmBackdropOut {
+    from {
+        opacity: 1;
+    }
+    to {
+        opacity: 0;
+    }
+}
+
+#delete-confirm-modal {
+    background-color: var(--section-background-colour);
+    border: var(--border-width) solid var(--border-colour);
+    border-radius: 1rem;
+    box-shadow: 5px 5px 0px var(--border-colour);
+    width: 100%;
+    max-width: 440px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+
+body.dark-mode #delete-confirm-modal {
+    box-shadow: 5px 5px 0px rgb(0, 0, 0);
+}
+
+#delete-confirm-backdrop.open #delete-confirm-modal {
+    animation: deleteModalPopIn 0.28s cubic-bezier(0.22, 1.28, 0.36, 1) forwards;
+}
+
+#delete-confirm-backdrop.closing #delete-confirm-modal {
+    animation: deleteModalPopOut 0.15s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+@keyframes deleteModalPopIn {
+    0% {
+        opacity: 0;
+        transform: translateY(20px) scale(0.91);
+    }
+    65% {
+        opacity: 1;
+        transform: translateY(-3px) scale(1.015);
+    }
+    100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes deleteModalPopOut {
+    from {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+    to {
+        opacity: 0;
+        transform: translateY(10px) scale(0.95);
+    }
+}
+
+.confirm-warning-stripe {
+    height: 6px;
+    width: 100%;
+    background-color: var(--high-priority-colour);
+    border-bottom: var(--border-width) solid var(--border-colour);
+}
+
+.confirm-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 1rem 1.25rem;
+    background-color: var(--field-error-bg);
+    border-bottom: var(--border-width) solid var(--border-colour);
+}
+
+.confirm-header-title-group {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    min-width: 0;
+}
+
+.confirm-warning-icon-badge {
+    width: 2.75rem;
+    height: 2.75rem;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.75rem;
+    background-color: var(--high-priority-colour);
+    color: var(--badge-text-colour);
+    border: var(--border-width) solid var(--border-colour);
+    box-shadow: var(--shadow-offset-sm);
+}
+
+.confirm-warning-icon-badge svg,
+.confirm-warning-icon-badge svg * {
+    color: inherit;
+}
+
+#delete-confirm-backdrop.open .confirm-warning-icon-badge {
+    animation: warningBadgeWiggle 0.42s ease-out 0.1s both;
+}
+
+@keyframes warningBadgeWiggle {
+    0% {
+        transform: scale(0.8) rotate(0deg);
+    }
+    30% {
+        transform: scale(1.08) rotate(-8deg);
+    }
+    55% {
+        transform: scale(1.05) rotate(7deg);
+    }
+    80% {
+        transform: scale(1.02) rotate(-4deg);
+    }
+    100% {
+        transform: scale(1) rotate(0deg);
+    }
+}
+
+.confirm-header-titles {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+}
+
+.confirm-warning-tag {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: 800;
+    font-style: normal;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    padding: 0.1rem 0.5rem;
+    border-radius: 999px;
+    background-color: var(--high-priority-colour);
+    color: var(--badge-text-colour);
+    border: 1.5px solid var(--border-colour);
+    margin-bottom: 0.25rem;
+}
+
+#delete-confirm-title {
+    font-size: 1.28rem;
+    font-weight: 800;
+    line-height: 1.2;
+    margin: 0;
+}
+
+.confirm-modal-body {
+    padding: 1.15rem 1.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+}
+
+.confirm-event-preview {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.75rem 0.9rem;
+    background-color: var(--info-holder-bg);
+    border: var(--border-width) solid var(--border-colour);
+    border-left: 7px solid var(--confirm-event-colour, var(--border-colour));
+    border-radius: 0.75rem;
+    box-shadow: var(--shadow-offset-sm);
+}
+
+.confirm-event-details {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.confirm-event-title {
+    font-weight: 700;
+    font-size: 1rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.confirm-event-meta {
+    font-size: 0.85rem;
+    opacity: 0.82;
+    font-style: normal;
+    font-variant-numeric: tabular-nums;
+}
+
+.confirm-event-preview .priority-text {
+    border: var(--border-width) solid var(--border-colour);
+    border-radius: calc(var(--input-border-rad) / 2);
+    padding: 0.15rem 0.7rem;
+    font-weight: 700;
+    font-size: 0.85rem;
+    box-shadow: 1px 1px 0px var(--border-colour);
+    color: var(--badge-text-colour);
+    flex-shrink: 0;
+}
+
+.confirm-event-preview .priority-text.high-priority {
+    background-color: var(--high-priority-colour);
+}
+
+.confirm-event-preview .priority-text.medium-priority {
+    background-color: var(--medium-priority-colour);
+}
+
+.confirm-event-preview .priority-text.low-priority {
+    background-color: var(--low-priority-colour);
+}
+
+.confirm-warning-text {
+    font-size: 0.92rem;
+    line-height: 1.45;
+    font-style: normal;
+    opacity: 0.92;
+}
+
+.confirm-modal-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.65rem;
+    padding: 0.95rem 1.25rem;
+    background-color: var(--task-background-colour);
+    border-top: var(--border-width) solid var(--border-colour);
+}
+
+.confirm-cancel-btn {
+    min-height: 2.55rem;
+    background-color: var(--section-background-colour);
+    font-weight: 700;
+}
+
+.confirm-danger-btn {
+    min-height: 2.55rem;
+    background-color: var(--high-priority-colour);
+    color: var(--badge-text-colour);
+    font-weight: 800;
+}
+
+#delete-confirm-modal button:focus-visible,
+#undo-toast button:focus-visible {
+    outline: 2.5px solid var(--border-colour);
+    outline-offset: 2px;
+}
+
+/* 5-Second Undo Toast */
+#undo-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 1.5rem;
+    transform: translateX(-50%);
+    z-index: 980;
+    width: min(460px, calc(100vw - 2rem));
+    background-color: var(--section-background-colour);
+    border: var(--border-width) solid var(--border-colour);
+    border-radius: 0.85rem;
+    box-shadow: var(--shadow-offset);
+    overflow: hidden;
+}
+
+#undo-toast.open {
+    animation: undoToastIn 0.24s cubic-bezier(0.22, 1.15, 0.36, 1) forwards;
+}
+
+#undo-toast.closing {
+    animation: undoToastOut 0.16s ease-in forwards;
+    pointer-events: none;
+}
+
+@keyframes undoToastIn {
+    from {
+        opacity: 0;
+        transform: translate(-50%, 16px) scale(0.95);
+    }
+    to {
+        opacity: 1;
+        transform: translate(-50%, 0) scale(1);
+    }
+}
+
+@keyframes undoToastOut {
+    from {
+        opacity: 1;
+        transform: translate(-50%, 0) scale(1);
+    }
+    to {
+        opacity: 0;
+        transform: translate(-50%, 10px) scale(0.96);
+    }
+}
+
+.undo-toast-content {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    padding: 0.7rem 0.85rem;
+}
+
+.undo-toast-dot {
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: 50%;
+    flex-shrink: 0;
+    border: 1.5px solid var(--border-colour);
+    background-color: var(--undo-event-colour, var(--high-priority-colour));
+}
+
+.undo-toast-copy {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+}
+
+.undo-toast-text {
+    font-size: 0.94rem;
+    font-weight: 700;
+    font-style: normal;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.undo-toast-countdown {
+    flex-shrink: 0;
+    font-size: 0.8rem;
+    font-weight: 800;
+    font-style: normal;
+    font-variant-numeric: tabular-nums;
+    padding: 0.1rem 0.45rem;
+    border-radius: 999px;
+    background-color: var(--task-background-colour);
+    border: 1.5px solid var(--border-colour);
+}
+
+.undo-toast-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-shrink: 0;
+}
+
+.undo-toast-btn {
+    padding: 0.35rem 0.85rem;
+    font-size: 0.9rem;
+    font-weight: 800;
+    font-style: normal;
+    background-color: var(--border-colour);
+    color: var(--background-colour);
+    border-radius: 0.55rem;
+}
+
+.undo-toast-close-btn {
+    width: 1.9rem;
+    height: 1.9rem;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.5rem;
+    font-size: 1.2rem;
+    font-style: normal;
+    line-height: 1;
+    background-color: var(--task-background-colour);
+    box-shadow: none;
+}
+
+.undo-toast-progress-track {
+    width: 100%;
+    height: 4px;
+    background-color: var(--task-background-colour);
+    border-top: 1.5px solid var(--border-colour);
+}
+
+.undo-toast-progress-bar {
+    height: 100%;
+    width: 100%;
+    background-color: var(--high-priority-colour);
+    transform-origin: left center;
+    transform: scaleX(1);
+}
+
+.undo-toast-progress-bar.is-running {
+    animation-name: undoCountdownShrink;
+    animation-timing-function: linear;
+    animation-fill-mode: forwards;
+}
+
+@keyframes undoCountdownShrink {
+    from {
+        transform: scaleX(1);
+    }
+    to {
+        transform: scaleX(0);
+    }
+}
+
+/* Restored Task Highlight */
+.task-article.task-restored-highlight {
+    animation: taskRestoredPop 0.55s ease-out;
+}
+
+@keyframes taskRestoredPop {
+    0% {
+        transform: scale(0.97);
+        box-shadow: 0 0 0 3px var(--low-priority-colour);
+    }
+    55% {
+        transform: scale(1.01);
+        box-shadow: 0 0 0 4px var(--low-priority-colour);
+    }
+    100% {
+        transform: scale(1);
+        box-shadow: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #delete-confirm-backdrop.open,
+    #delete-confirm-backdrop.closing,
+    #delete-confirm-backdrop.open #delete-confirm-modal,
+    #delete-confirm-backdrop.closing #delete-confirm-modal,
+    #delete-confirm-backdrop.open .confirm-warning-icon-badge,
+    #undo-toast.open,
+    #undo-toast.closing,
+    .task-article.task-restored-highlight {
+        animation: none !important;
+    }
+}
