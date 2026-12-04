@@ -12,9 +12,11 @@ const { initGoogleSync } = isCommonJs ? require("./js/googleSync") : browserModu
 const { initDayTasks } = isCommonJs ? require("./js/dayTasks") : browserModules.dayTasks;
 const { initTheme } = isCommonJs ? require("./js/theme") : browserModules.theme;
 const { initVoiceAssistant } = isCommonJs ? require("./js/voiceAssistant") : browserModules.voiceAssistant;
+const { initPushNotifications } = isCommonJs ? require("./js/pushNotifications") : browserModules.pushNotifications;
 
 let googleSyncApi = null;
 let tasksApi = null;
+let pushNotificationsApi = null;
 
 const deleteFeedbackApi = initDeleteFeedback({ utils });
 
@@ -24,6 +26,11 @@ tasksApi = initTasks({
     onTaskMutated: () => {
         if (googleSyncApi) {
             googleSyncApi.checkGoogleConnectionStatus();
+        }
+    },
+    onTasksLoaded: (overdueCount) => {
+        if (pushNotificationsApi) {
+            pushNotificationsApi.syncAppBadge(overdueCount);
         }
     }
 });
@@ -50,6 +57,13 @@ const voiceAssistantApi = initVoiceAssistant({
     utils,
     onTasksMutated: () => tasksApi.loadTasksFromServer(),
     onDayTasksMutated: () => dayTasksApi.loadDayTasksFromServer()
+});
+
+pushNotificationsApi = initPushNotifications({
+    utils,
+    onTasksMutated: () => tasksApi.loadTasksFromServer(),
+    onOpenSchedulerTab: () => dayTasksApi.switchAppTab("scheduler"),
+    onRescheduleTask: (taskId) => tasksApi.openTaskEditorById(taskId)
 });
 
 if (isCommonJs) {
@@ -90,6 +104,8 @@ if (isCommonJs) {
         computeLocalWeekRange: weekPlannerApi.computeLocalWeekRange,
         toggleRulesPanel: weekPlannerApi.toggleRulesPanel,
         handleRescheduleWeek: weekPlannerApi.handleRescheduleWeek,
-        voiceAssistantApi
+        voiceAssistantApi,
+        pushNotificationsApi,
+        openTaskEditorById: tasksApi.openTaskEditorById
     };
 }

@@ -6,7 +6,7 @@
         root.ScheduliteModules.tasks = factory();
     }
 })(typeof window !== "undefined" ? window : globalThis, function () {
-    function initTasks({ utils, onTaskMutated, deleteFeedback }) {
+    function initTasks({ utils, onTaskMutated, onTasksLoaded, deleteFeedback }) {
         const {
             isTestEnv,
             DEFAULT_TASK_COLOUR,
@@ -82,6 +82,51 @@
             return { title, description, priority, deadline, start_time, duration, colour };
         }
 
+        function openTaskEditorById(taskId) {
+            if (!taskHolderDiv || taskId === undefined || taskId === null) {
+                return false;
+            }
+            const article = taskHolderDiv.querySelector(`.task-article[data-task-id="${String(taskId)}"]`);
+            if (!article) {
+                return false;
+            }
+
+            if (activeTaskFilter !== "all") {
+                activeTaskFilter = "all";
+                taskHolderDiv.querySelectorAll(".filter-pill").forEach((pill) => {
+                    pill.classList.toggle("active-filter", pill.dataset.filter === "all");
+                });
+                updateTaskSummaryAndFilters();
+            }
+
+            if (typeof article.scrollIntoView === "function") {
+                article.scrollIntoView({ behavior: "smooth", block: "center" });
+            }
+            enterTaskEditMode(article);
+            return true;
+        }
+
+        function getOverdueTaskCount() {
+            if (!taskHolderDiv) return 0;
+            const allArticles = Array.from(taskHolderDiv.querySelectorAll(".task-article"));
+            let overdueCount = 0;
+
+            for (const article of allArticles) {
+                const data = extractTaskData(article);
+                const badge = getDeadlineBadgeInfo(data.deadline, data.start_time, data.duration);
+                if (badge && badge.className === "overdue-badge") {
+                    overdueCount += 1;
+                }
+            }
+            return overdueCount;
+        }
+
+        function notifyTasksCountChanged() {
+            if (typeof onTasksLoaded === "function") {
+                onTasksLoaded(getOverdueTaskCount());
+            }
+        }
+
         function updateTaskSummaryAndFilters() {
             if (!taskHolderDiv) return;
 
@@ -128,6 +173,8 @@
                     emptyTasksMessage.style.display = "none";
                 }
             }
+
+            notifyTasksCountChanged();
         }
 
         function sortScheduledTasks() {
@@ -909,7 +956,9 @@
             updateScheduleButtonState,
             handleCreateTask,
             handleDeleteTask,
-            loadTasksFromServer
+            loadTasksFromServer,
+            openTaskEditorById,
+            getOverdueTaskCount
         };
     }
 

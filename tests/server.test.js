@@ -30,7 +30,15 @@ const {
     checkAndRunAutoPlan,
     executeVoiceTool,
     handleVoiceTurn,
-    getVoiceStatus
+    getVoiceStatus,
+    ensureVapidKeys,
+    resetVapidCacheForTests,
+    computeTaskEndDate,
+    isTaskOverdue,
+    isTaskEligibleForOverduePush,
+    snoozeOverdueTask,
+    buildOverdueNotificationPayload,
+    checkAndSendOverdueNotifications
 } = require("../server/server");
 
 // Helper to make HTTP requests against the Express app without extra dependencies
@@ -92,6 +100,7 @@ describe("Schedulite Server — Unit & API Tests", () => {
         db.serialize(() => {
             db.run(`DELETE FROM tasks`);
             db.run(`DELETE FROM processed_emails`);
+            db.run(`DELETE FROM push_subscriptions`);
             db.run(`DELETE FROM day_tasks`, () => done());
         });
     });
@@ -1242,6 +1251,272 @@ describe("Schedulite Server — Unit & API Tests", () => {
 
             expect(jsRes.status).toBe(200);
             expect(jsRes.headers["cache-control"]).toBe("no-store");
+        });
+    });
+
+    describe("Mobile Home Screen Web Push & Overdue Check-In", () => {
+        test("computes task end timestamps and evaluates grace period, snooze, and 24h cooldown", () => {
+            const now = new Date("2026-12-04T15:00:00");
+
+            const futureTask = {
+                id: 1,
+                title: "Future Task",
+                deadline: "2026-12-04",
+                start_time: "16:00",
+                duration: "1"
+            };
+            expect(isTaskOverdue(futureTask, now, 5)).toBe(false);
+
+            const inProgressTask = {
+                id: 2,
+                title: "In Progress Task",
+                deadline: "2026-12-04",
+                start_time: "14:00",
+                duration: "2"
+            };
+            expect(isTaskOverdue(inProgressTask, now, 5)).toBe(false);
+
+            // Ended at 14:57 -> within 5-minute grace period at 15:00
+            const withinGraceTask = {
+                id: 3,
+                title: "Just Ended",
+                deadline: "2026-12-04",
+                start_time: "13:57",
+                duration: "1"
+            };
+            expect(isTaskOverdue(withinGraceTask, now, 5)).toBe(false);
+            expect(isTaskOverdue(withinGraceTask, now, 0)).toBe(true);
+
+            // Ended at 14:00 -> past 5-minute grace period
+            const overdueTask = {
+                id: 4,
+                title: "Coursework Review",
+                deadline: "2026-12-04",
+                start_time: "12:00",
+                duration: "2"
+            };
+            expect(computeTaskEndDate(overdueTask).getHours()).toBe(14);
+            expect(isTaskOverdue(overdueTask, now, 5)).toBe(true);
+            expect(isTaskEligibleForOverduePush(overdueTask, now, { graceMinutes: 5, repeatHours: 24 })).toBe(true);
+
+            // Snoozed until 18:00 -> suppressed
+            const snoozedTask = {
+                ...overdueTask,
+                overdue_snoozed_until: new Date("2026-12-04T18:00:00Z").toISOString()
+            };
+            expect(isTaskEligibleForOverduePush(snoozedTask, new Date("2026-12-04T15:00:00Z"))).toBe(false);
+
+            // Notified 3 hours ago -> suppressed by 24h cooldown
+            const recentlyNotified = {
+                ...overdueTask,
+                overdue_notified_at: new Date("2026-12-04T12:00:00Z").toISOString()
+            };
+            expect(isTaskEligibleForOverduePush(recentlyNotified, new Date("2026-12-04T15:00:00Z"), { graceMinutes: 5, repeatHours: 24 })).toBe(false);
+
+            // Notified 25 hours ago -> eligible again
+            const oldNotified = {
+                ...overdueTask,
+                overdue_notified_at: new Date("2026-12-03T14:00:00Z").toISOString()
+            };
+            expect(isTaskEligibleForOverduePush(oldNotified, new Date("2026-12-04T15:00:00Z"), { graceMinutes: 5, repeatHours: 24 })).toBe(true);
+        });
+
+        test("buildOverdueNotificationPayload formats single-task and multi-task payloads", () => {
+            const single = buildOverdueNotificationPayload([
+                {
+                    id: 42,
+                    title: "Submit Lab Report",
+                    deadline: "2026-12-04",
+                    start_time: "11:00",
+                    duration: "1"
+                }
+            ], 1);
+
+            expect(single.title).toBe('Did you finish "Submit Lab Report"?');
+            expect(single.data.taskId).toBe(42);
+            expect(single.data.url).toBe("/?checkin=42");
+            expect(single.actions).toHaveLength(2);
+
+            const batch = buildOverdueNotificationPayload([
+                { id: 10, title: "Task A", deadline: "2026-12-03", start_time: "09:00", duration: "1" },
+                { id: 11, title: "Task B", deadline: "2026-12-04", start_time: "10:00", duration: "1" }
+            ], 3);
+
+            expect(batch.title).toBe("2 tasks passed their deadline");
+            expect(batch.body).toContain('Did you finish "Task A" and 1 other task?');
+            expect(batch.data.taskIds).toEqual([10, 11]);
+            expect(batch.data.overdueCount).toBe(3);
+        });
+
+        test("push subscription API enforces mobile PWA only and manages status, overdue tasks, and snooze", async () => {
+            resetVapidCacheForTests();
+            const keyRes = await requestApp(server, "GET", "/api/push/public-key");
+            expect(keyRes.status).toBe(200);
+            expect(keyRes.body.enabled).toBe(true);
+            expect(typeof keyRes.body.publicKey).toBe("string");
+            expect(keyRes.body.publicKey.length).toBeGreaterThan(20);
+
+            const sampleSub = {
+                endpoint: "https://web.push.apple.com/QTestEndpoint123",
+                keys: {
+                    p256dh: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7Dk=",
+                    auth: "tBHItJI5svbpez7KI4CCXg=="
+                }
+            };
+
+            // Reject non-mobile / non-PWA subscription
+            const rejectRes = await requestApp(server, "POST", "/api/push/subscribe", {
+                subscription: sampleSub,
+                isMobilePwa: false
+            });
+            expect(rejectRes.status).toBe(400);
+            expect(rejectRes.body.success).toBe(false);
+
+            // Accept mobile Home Screen PWA subscription
+            const acceptRes = await requestApp(server, "POST", "/api/push/subscribe", {
+                subscription: sampleSub,
+                isMobilePwa: true,
+                deviceLabel: "iPhone Home Screen"
+            });
+            expect(acceptRes.status).toBe(200);
+            expect(acceptRes.body.subscribed).toBe(true);
+
+            // Create an overdue task and verify status + overdue-tasks
+            const saveRes = await requestApp(server, "POST", "/api/save-task", {
+                title: "Old Overdue Task",
+                description: "Needs cleanup",
+                priority: "High",
+                deadline: "2020-01-01",
+                start_time: "09:00",
+                duration: "1",
+                colour: "#d50000"
+            });
+            expect(saveRes.status).toBe(200);
+
+            const statusRes = await requestApp(
+                server,
+                "GET",
+                `/api/push/status?endpoint=${encodeURIComponent(sampleSub.endpoint)}`
+            );
+            expect(statusRes.status).toBe(200);
+            expect(statusRes.body.subscribed).toBe(true);
+            expect(statusRes.body.subscriptionCount).toBe(1);
+            expect(statusRes.body.overdueCount).toBe(1);
+
+            const overdueRes = await requestApp(server, "GET", "/api/push/overdue-tasks");
+            expect(overdueRes.status).toBe(200);
+            expect(overdueRes.body.tasks).toHaveLength(1);
+            expect(overdueRes.body.tasks[0].title).toBe("Old Overdue Task");
+
+            const snoozeRes = await requestApp(server, "POST", `/api/push/tasks/${saveRes.body.taskId}/snooze`, {
+                hours: 24
+            });
+            expect(snoozeRes.status).toBe(200);
+            expect(snoozeRes.body.success).toBe(true);
+
+            // Unsubscribe removes subscription cleanly
+            const unsubRes = await requestApp(server, "POST", "/api/push/unsubscribe", {
+                endpoint: sampleSub.endpoint
+            });
+            expect(unsubRes.status).toBe(200);
+            expect(unsubRes.body.subscribed).toBe(false);
+
+            const statusAfter = await requestApp(
+                server,
+                "GET",
+                `/api/push/status?endpoint=${encodeURIComponent(sampleSub.endpoint)}`
+            );
+            expect(statusAfter.body.subscribed).toBe(false);
+        });
+
+        test("checkAndSendOverdueNotifications delivers batches, prevents duplicate sends, cleans 410 subscriptions, and resets on PUT update", async () => {
+            await requestApp(server, "POST", "/api/push/subscribe", {
+                subscription: {
+                    endpoint: "https://web.push.apple.com/ActivePhone",
+                    keys: { p256dh: "key1", auth: "auth1" }
+                },
+                isMobilePwa: true
+            });
+            await requestApp(server, "POST", "/api/push/subscribe", {
+                subscription: {
+                    endpoint: "https://web.push.apple.com/ExpiredPhone",
+                    keys: { p256dh: "key2", auth: "auth2" }
+                },
+                isMobilePwa: true
+            });
+
+            const t1 = await requestApp(server, "POST", "/api/save-task", {
+                title: "Overdue One",
+                description: "D1",
+                priority: "High",
+                deadline: "2026-12-04",
+                start_time: "08:00",
+                duration: "1",
+                colour: "#d50000"
+            });
+            const t2 = await requestApp(server, "POST", "/api/save-task", {
+                title: "Overdue Two",
+                description: "D2",
+                priority: "Medium",
+                deadline: "2026-12-04",
+                start_time: "10:00",
+                duration: "1",
+                colour: "#4285f4"
+            });
+
+            const deliveredPayloads = [];
+            const sendMock = async (sub, payloadStr) => {
+                if (sub.endpoint.includes("ExpiredPhone")) {
+                    const err = new Error("Gone");
+                    err.statusCode = 410;
+                    throw err;
+                }
+                deliveredPayloads.push(JSON.parse(payloadStr));
+            };
+
+            const nowCheck = new Date("2026-12-04T12:00:00");
+            const firstRun = await checkAndSendOverdueNotifications({
+                nowDate: nowCheck,
+                sendNotificationOverride: sendMock
+            });
+
+            expect(firstRun.sent).toBe(1);
+            expect(firstRun.removed).toBe(1);
+            expect(firstRun.eligibleCount).toBe(2);
+            expect(deliveredPayloads).toHaveLength(1);
+            expect(deliveredPayloads[0].title).toBe("2 tasks passed their deadline");
+
+            // Immediate second run skips already-notified tasks
+            const secondRun = await checkAndSendOverdueNotifications({
+                nowDate: new Date("2026-12-04T12:15:00"),
+                sendNotificationOverride: sendMock
+            });
+            expect(secondRun.sent).toBe(0);
+            expect(secondRun.eligibleCount).toBe(0);
+
+            // Expired subscription was removed from DB
+            const statusCheck = await requestApp(server, "GET", "/api/push/status");
+            expect(statusCheck.body.subscriptionCount).toBe(1);
+
+            // Editing/rescheduling task 1 clears overdue_notified_at and overdue_snoozed_until
+            await snoozeOverdueTask(t1.body.taskId, 24, nowCheck);
+            const updateRes = await requestApp(server, "PUT", `/api/update-task/${t1.body.taskId}`, {
+                title: "Overdue One",
+                description: "D1",
+                priority: "High",
+                deadline: "2026-12-04",
+                start_time: "11:00",
+                duration: "1",
+                colour: "#d50000"
+            });
+            expect(updateRes.status).toBe(200);
+
+            const thirdRun = await checkAndSendOverdueNotifications({
+                nowDate: new Date("2026-12-04T12:30:00"),
+                sendNotificationOverride: sendMock
+            });
+            expect(thirdRun.sent).toBe(1);
+            expect(thirdRun.taskIds).toEqual([t1.body.taskId]);
         });
     });
 });

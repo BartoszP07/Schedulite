@@ -836,5 +836,205 @@ describe("Schedulite Frontend — UI, Validation, Sorting & Edit Tests", () => {
             expect(global.fetch).not.toHaveBeenCalled();
         });
     });
+
+    describe("Mobile Home Screen Alerts & Overdue Check-In Modal", () => {
+        const originalUserAgentDescriptor = Object.getOwnPropertyDescriptor(window.navigator, "userAgent");
+        const originalStandaloneDescriptor = Object.getOwnPropertyDescriptor(window.navigator, "standalone");
+        const originalMatchMedia = window.matchMedia;
+        const originalFetch = global.fetch;
+
+        afterEach(() => {
+            if (originalUserAgentDescriptor) {
+                Object.defineProperty(window.navigator, "userAgent", originalUserAgentDescriptor);
+            }
+            if (originalStandaloneDescriptor) {
+                Object.defineProperty(window.navigator, "standalone", originalStandaloneDescriptor);
+            } else {
+                delete window.navigator.standalone;
+            }
+            window.matchMedia = originalMatchMedia;
+            global.fetch = originalFetch;
+            window.localStorage.clear();
+        });
+
+        function mockMobileEnvironment({ userAgent, standalone }) {
+            Object.defineProperty(window.navigator, "userAgent", {
+                configurable: true,
+                get: () => userAgent
+            });
+            Object.defineProperty(window.navigator, "standalone", {
+                configurable: true,
+                get: () => standalone
+            });
+            window.matchMedia = jest.fn((query) => ({
+                matches: query === "(display-mode: standalone)" ? standalone : false,
+                media: query,
+                addEventListener: jest.fn(),
+                removeEventListener: jest.fn()
+            }));
+        }
+
+        test("keeps Mobile Alerts menu and banner hidden on desktop browsers", () => {
+            mockMobileEnvironment({
+                userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/128.0.0.0",
+                standalone: false
+            });
+
+            clientModule.pushNotificationsApi.applyEnvironmentVisibility();
+
+            expect(document.getElementById("mobile-push-menu-section").classList.contains("hidden-btn")).toBe(true);
+            expect(document.getElementById("mobile-push-banner").classList.contains("hidden-btn")).toBe(true);
+        });
+
+        test("shows Add to Home Screen hint on mobile browser when not installed as Home Screen PWA", () => {
+            mockMobileEnvironment({
+                userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1",
+                standalone: false
+            });
+
+            clientModule.pushNotificationsApi.applyEnvironmentVisibility();
+
+            expect(document.getElementById("mobile-push-menu-section").classList.contains("hidden-btn")).toBe(false);
+            expect(document.getElementById("mobile-push-install-hint").classList.contains("hidden-btn")).toBe(false);
+            expect(document.getElementById("mobile-push-toggle-btn").classList.contains("hidden-btn")).toBe(true);
+            expect(document.getElementById("mobile-push-banner").classList.contains("hidden-btn")).toBe(true);
+        });
+
+        test("shows toggle button and opt-in banner on mobile Home Screen standalone PWA", () => {
+            mockMobileEnvironment({
+                userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1",
+                standalone: true
+            });
+            Object.defineProperty(navigator, "serviceWorker", {
+                configurable: true,
+                value: {
+                    register: jest.fn(),
+                    addEventListener: jest.fn(),
+                    ready: Promise.resolve({})
+                }
+            });
+            window.PushManager = function () {};
+            window.Notification = { permission: "default", requestPermission: jest.fn() };
+
+            clientModule.pushNotificationsApi.applyEnvironmentVisibility();
+
+            expect(document.getElementById("mobile-push-menu-section").classList.contains("hidden-btn")).toBe(false);
+            expect(document.getElementById("mobile-push-install-hint").classList.contains("hidden-btn")).toBe(true);
+            expect(document.getElementById("mobile-push-toggle-btn").classList.contains("hidden-btn")).toBe(false);
+            expect(document.getElementById("mobile-push-banner").classList.contains("hidden-btn")).toBe(false);
+        });
+
+        test("Overdue Check-In modal supports Completed, Snooze, and Reschedule actions", async () => {
+            const taskHolder = document.getElementById("task-holder-div");
+            const art1 = clientModule.createTaskArticleElement({
+                id: 91,
+                title: "First Overdue",
+                description: "Old item",
+                priority: "Medium",
+                deadline: "2026-12-01",
+                start_time: "09:00",
+                duration: "1",
+                colour: "#4285f4"
+            });
+            const art2 = clientModule.createTaskArticleElement({
+                id: 92,
+                title: "Focused Overdue",
+                description: "Needs check-in",
+                priority: "High",
+                deadline: "2026-12-02",
+                start_time: "14:00",
+                duration: "1",
+                colour: "#d50000"
+            });
+            taskHolder.appendChild(art1);
+            taskHolder.appendChild(art2);
+
+            global.fetch = jest.fn(async (url) => {
+                if (url === "/api/push/overdue-tasks") {
+                    return {
+                        ok: true,
+                        json: async () => ({
+                            tasks: [
+                                {
+                                    id: 91,
+                                    title: "First Overdue",
+                                    description: "Old item",
+                                    priority: "Medium",
+                                    deadline: "2026-12-01",
+                                    start_time: "09:00",
+                                    duration: "1",
+                                    colour: "#4285f4"
+                                },
+                                {
+                                    id: 92,
+                                    title: "Focused Overdue",
+                                    description: "Needs check-in",
+                                    priority: "High",
+                                    deadline: "2026-12-02",
+                                    start_time: "14:00",
+                                    duration: "1",
+                                    colour: "#d50000"
+                                }
+                            ]
+                        })
+                    };
+                }
+                if (url === "/api/get-tasks") {
+                    return {
+                        ok: true,
+                        json: async () => [
+                            {
+                                id: 91,
+                                title: "First Overdue",
+                                description: "Old item",
+                                priority: "Medium",
+                                deadline: "2026-12-01",
+                                start_time: "09:00",
+                                duration: "1",
+                                colour: "#4285f4"
+                            }
+                        ]
+                    };
+                }
+                return { ok: true, json: async () => ({ success: true }) };
+            });
+
+            await clientModule.pushNotificationsApi.openOverdueCheckinModal(92);
+
+            const backdrop = document.getElementById("overdue-checkin-backdrop");
+            expect(backdrop.classList.contains("open")).toBe(true);
+
+            const cards = document.querySelectorAll("#overdue-checkin-list .checkin-task-card");
+            expect(cards).toHaveLength(2);
+            expect(cards[0].dataset.taskId).toBe("92");
+            expect(cards[0].classList.contains("is-focused-checkin")).toBe(true);
+
+            // Click Completed on task 92
+            cards[0].querySelector(".checkin-complete-btn").click();
+            await Promise.resolve();
+            await Promise.resolve();
+            await Promise.resolve();
+            expect(global.fetch).toHaveBeenCalledWith("/api/complete-task/92", { method: "DELETE" });
+
+            // Click Not yet (24h) on task 91 -> snoozes task
+            const card91 = document.querySelector('#overdue-checkin-list .checkin-task-card[data-task-id="91"]');
+            card91.querySelector(".checkin-snooze-btn").click();
+            await Promise.resolve();
+            await Promise.resolve();
+            expect(global.fetch).toHaveBeenCalledWith("/api/push/tasks/91/snooze", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ hours: 24 })
+            });
+
+            // Re-open check-in modal and click Reschedule on task 91 -> closes modal and enters edit mode on article 91
+            await clientModule.pushNotificationsApi.openOverdueCheckinModal();
+            const remainingCard = document.querySelector('#overdue-checkin-list .checkin-task-card[data-task-id="91"]');
+            remainingCard.querySelector(".checkin-reschedule-btn").click();
+            expect(backdrop.classList.contains("open")).toBe(false);
+            const updatedArt1 = document.querySelector('#task-holder-div .task-article[data-task-id="91"]');
+            expect(updatedArt1.classList.contains("is-editing")).toBe(true);
+        });
+    });
 });
 

@@ -387,7 +387,10 @@ async function executeVoiceTool(name, args = {}, state = { mutated: { tasks: fal
             };
 
             await dbRun(
-                `UPDATE tasks SET title = ?, description = ?, priority = ?, deadline = ?, start_time = ?, duration = ?, colour = ? WHERE id = ?`,
+                `UPDATE tasks
+                 SET title = ?, description = ?, priority = ?, deadline = ?, start_time = ?, duration = ?, colour = ?,
+                     overdue_notified_at = '', overdue_snoozed_until = ''
+                 WHERE id = ?`,
                 [updated.title, updated.description, updated.priority, updated.deadline, updated.start_time, updated.duration, updated.colour, taskId]
             );
             syncTaskWithGoogleCalendar(taskId);

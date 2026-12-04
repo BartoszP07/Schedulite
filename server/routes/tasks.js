@@ -30,7 +30,8 @@ router.put("/api/update-task/:id", (req, res) => {
     const { title, description, priority, deadline, start_time, duration, colour } = req.body;
 
     const sql = `UPDATE tasks
-                 SET title = ?, description = ?, priority = ?, deadline = ?, start_time = ?, duration = ?, colour = ?
+                 SET title = ?, description = ?, priority = ?, deadline = ?, start_time = ?, duration = ?, colour = ?,
+                     overdue_notified_at = '', overdue_snoozed_until = ''
                  WHERE id = ?`;
 
     db.run(sql, [title, description, priority, deadline, start_time, duration, colour, taskId], function (err) {

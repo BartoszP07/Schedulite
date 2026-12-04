@@ -65,18 +65,31 @@ const dayTasksRouter = require("./routes/dayTasks");
 const googleRouter = require("./routes/google");
 const plannerRouter = require("./routes/planner");
 const voiceRouter = require("./routes/voice");
+const pushRouter = require("./routes/push");
 const {
     VOICE_TOOLS,
     executeVoiceTool,
     handleVoiceTurn,
     getVoiceStatus
 } = require("./voiceAssistant");
+const {
+    ensureVapidKeys,
+    resetVapidCacheForTests,
+    computeTaskEndDate,
+    isTaskOverdue,
+    isTaskEligibleForOverduePush,
+    snoozeOverdueTask,
+    buildOverdueNotificationPayload,
+    checkAndSendOverdueNotifications,
+    startOverdueNotificationWatcher
+} = require("./pushNotifications");
 
 // Initialise SQLite schema and kick off saved OAuth + auto-sync setup
 initDatabase({
     onGoogleTokensReady: () => loadSavedTokensFromDb(syncAllUnsyncedTasks),
     onAutoSyncSettingLoaded: (intervalMins) => updateAutoSyncTimer(intervalMins),
-    onPlannerSettingsReady: () => startAutoPlannerTimer()
+    onPlannerSettingsReady: () => startAutoPlannerTimer(),
+    onPushReady: () => startOverdueNotificationWatcher()
 });
 
 // Create Express app and mount middleware + route modules
@@ -96,6 +109,7 @@ app.use(dayTasksRouter);
 app.use(googleRouter);
 app.use(plannerRouter);
 app.use(voiceRouter);
+app.use(pushRouter);
 
 const SERVER_PORT = process.env.SERVER_PORT;
 
@@ -149,5 +163,13 @@ module.exports = {
     VOICE_TOOLS,
     executeVoiceTool,
     handleVoiceTurn,
-    getVoiceStatus
+    getVoiceStatus,
+    ensureVapidKeys,
+    resetVapidCacheForTests,
+    computeTaskEndDate,
+    isTaskOverdue,
+    isTaskEligibleForOverduePush,
+    snoozeOverdueTask,
+    buildOverdueNotificationPayload,
+    checkAndSendOverdueNotifications
 };

@@ -64,7 +64,7 @@ function formatDayTask(row) {
     };
 }
 
-function initDatabase({ onGoogleTokensReady, onAutoSyncSettingLoaded, onPlannerSettingsReady } = {}) {
+function initDatabase({ onGoogleTokensReady, onAutoSyncSettingLoaded, onPlannerSettingsReady, onPushReady } = {}) {
     db.serialize(() => {
         db.run(`CREATE TABLE IF NOT EXISTS tasks (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -107,10 +107,12 @@ function initDatabase({ onGoogleTokensReady, onAutoSyncSettingLoaded, onPlannerS
             processed_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )`);
 
-        // Ensure tasks table has source_email_id and week planner columns
+        // Ensure tasks table has source_email_id, week planner, and overdue push columns
         db.run(`ALTER TABLE tasks ADD COLUMN source_email_id TEXT`, () => {});
         db.run(`ALTER TABLE tasks ADD COLUMN is_planner_task INTEGER DEFAULT 0`, () => {});
         db.run(`ALTER TABLE tasks ADD COLUMN planner_week_key TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE tasks ADD COLUMN overdue_notified_at TEXT DEFAULT ''`, () => {});
+        db.run(`ALTER TABLE tasks ADD COLUMN overdue_snoozed_until TEXT DEFAULT ''`, () => {});
 
         // Table for Quick Tasks (general checklist notepad)
         db.run(`CREATE TABLE IF NOT EXISTS day_tasks (
@@ -148,11 +150,32 @@ function initDatabase({ onGoogleTokensReady, onAutoSyncSettingLoaded, onPlannerS
             db.run(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('week_planner_auto_day', '0')`);
             db.run(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('week_planner_auto_time', '20:00')`);
             db.run(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('week_planner_last_auto_week', '')`);
+            db.run(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('overdue_push_repeat_hours', '24')`);
+            db.run(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('overdue_push_grace_minutes', '5')`);
             db.run(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('week_planner_last_auto_run_at', '')`, () => {
                 if (typeof onPlannerSettingsReady === "function") {
                     onPlannerSettingsReady();
                 }
             });
+        });
+
+        // Table for mobile Home Screen PWA Web Push subscriptions
+        db.run(`CREATE TABLE IF NOT EXISTS push_subscriptions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            endpoint TEXT UNIQUE NOT NULL,
+            p256dh TEXT NOT NULL,
+            auth TEXT NOT NULL,
+            is_mobile_pwa INTEGER DEFAULT 1,
+            device_label TEXT DEFAULT '',
+            user_agent TEXT DEFAULT '',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )`, (err) => {
+            if (err) {
+                console.error("Error creating push_subscriptions table:", err.message);
+            } else if (typeof onPushReady === "function") {
+                onPushReady();
+            }
         });
 
         // Table for customisable email AI categories and assigned colours

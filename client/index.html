@@ -13,7 +13,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
     <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
     <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
-    <link rel="stylesheet" href="style.css?v=20261204-2">
+    <link rel="stylesheet" href="style.css?v=20261204-3">
 </head>
 <body>
     <header id="top-bar">
@@ -57,10 +57,31 @@
                         <a href="/api/auth/google" id="google-calendar-btn">Connect Google Calendar</a>
                         <a href="/api/auth/google?reauth=1" id="google-reauth-btn" class="hidden-btn" title="Re-authenticate Google token">Re-authenticate</a>
                     </div>
+                    <div id="mobile-push-menu-section" class="menu-section hidden-btn">
+                        <span class="menu-section-label">Mobile Alerts</span>
+                        <p id="mobile-push-install-hint" class="mobile-push-hint hidden-btn">Add Schedulite to your Home Screen to enable deadline alerts.</p>
+                        <button type="button" id="mobile-push-toggle-btn" class="hidden-btn">Enable Overdue Alerts</button>
+                        <p id="mobile-push-status-text" class="mobile-push-status hidden-btn" aria-live="polite"></p>
+                        <div id="mobile-push-extra-actions" class="mobile-push-extra-actions hidden-btn">
+                            <button type="button" id="mobile-push-test-btn">Send Test</button>
+                            <button type="button" id="mobile-review-overdue-btn">Review Overdue</button>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
     </header>
+
+    <div id="mobile-push-banner" class="mobile-push-banner hidden-btn" role="region" aria-label="Enable deadline notifications">
+        <div class="mobile-push-banner-copy">
+            <strong>Get asked when tasks pass their deadline?</strong>
+            <span>Check off or clean up overdue tasks straight from your Home Screen.</span>
+        </div>
+        <div class="mobile-push-banner-actions">
+            <button type="button" id="mobile-push-banner-enable-btn" class="mobile-push-banner-enable-btn">Enable Alerts</button>
+            <button type="button" id="mobile-push-banner-dismiss-btn" class="mobile-push-banner-dismiss-btn">Not now</button>
+        </div>
+    </div>
 
     <div id="scheduler-tab-view" class="tab-view active-view">
         <div id="mobile-modal-backdrop"></div>
@@ -318,6 +339,27 @@
         </div>
     </div>
 
+    <!-- Overdue Task Check-In Modal -->
+    <div id="overdue-checkin-backdrop" class="checkin-modal-backdrop" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="overdue-checkin-title">
+        <div id="overdue-checkin-modal" class="checkin-modal">
+            <div class="checkin-modal-header">
+                <div class="checkin-header-titles">
+                    <span class="checkin-header-tag">Deadline Check-In</span>
+                    <h2 id="overdue-checkin-title">Did you finish these?</h2>
+                    <p id="overdue-checkin-subtitle" class="checkin-modal-subtitle">Review tasks that passed their deadline and clean up your list.</p>
+                </div>
+                <button type="button" id="close-overdue-checkin-btn" class="close-modal-btn" aria-label="Close check-in">&times;</button>
+            </div>
+            <div class="checkin-modal-body">
+                <div id="overdue-checkin-list" class="checkin-task-list"></div>
+                <p id="overdue-checkin-empty" class="checkin-empty-state hidden-btn">All caught up — no overdue tasks left.</p>
+            </div>
+            <div class="checkin-modal-footer">
+                <button type="button" id="overdue-checkin-close-footer-btn" class="checkin-footer-close-btn">Done for now</button>
+            </div>
+        </div>
+    </div>
+
     <!-- AI Assistant Floating Button & Drawer -->
     <button
         type="button"
@@ -369,14 +411,15 @@
         </form>
     </section>
 
-    <script src="js/utils.js?v=20261204-2"></script>
-    <script src="js/deleteFeedback.js?v=20261204-2"></script>
-    <script src="js/tasks.js?v=20261204-2"></script>
-    <script src="js/weekPlanner.js?v=20261204-2"></script>
-    <script src="js/googleSync.js?v=20261204-2"></script>
-    <script src="js/dayTasks.js?v=20261204-2"></script>
-    <script src="js/theme.js?v=20261204-2"></script>
-    <script src="js/voiceAssistant.js?v=20261204-2"></script>
-    <script src="script.js?v=20261204-2"></script>
+    <script src="js/utils.js?v=20261204-3"></script>
+    <script src="js/deleteFeedback.js?v=20261204-3"></script>
+    <script src="js/tasks.js?v=20261204-3"></script>
+    <script src="js/weekPlanner.js?v=20261204-3"></script>
+    <script src="js/googleSync.js?v=20261204-3"></script>
+    <script src="js/dayTasks.js?v=20261204-3"></script>
+    <script src="js/theme.js?v=20261204-3"></script>
+    <script src="js/voiceAssistant.js?v=20261204-3"></script>
+    <script src="js/pushNotifications.js?v=20261204-3"></script>
+    <script src="script.js?v=20261204-3"></script>
 </body>
 </html>
