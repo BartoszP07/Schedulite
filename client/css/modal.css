@@ -496,6 +496,16 @@ body.dark-mode #delete-confirm-modal {
     background-color: var(--low-priority-colour);
 }
 
+.confirm-event-preview .priority-text.pinned-badge {
+    background-color: var(--medium-priority-colour);
+    color: var(--badge-text-colour);
+}
+
+.confirm-event-preview .priority-text.neutral-badge {
+    background-color: var(--task-background-colour);
+    color: var(--text-colour);
+}
+
 .confirm-warning-text {
     font-size: 0.92rem;
     line-height: 1.45;
@@ -686,7 +696,8 @@ body.dark-mode #delete-confirm-modal {
 }
 
 /* Restored Task Highlight */
-.task-article.task-restored-highlight {
+.task-article.task-restored-highlight,
+.day-task-item.task-restored-highlight {
     animation: taskRestoredPop 0.55s ease-out;
 }
 
@@ -713,7 +724,8 @@ body.dark-mode #delete-confirm-modal {
     #delete-confirm-backdrop.open .confirm-warning-icon-badge,
     #undo-toast.open,
     #undo-toast.closing,
-    .task-article.task-restored-highlight {
+    .task-article.task-restored-highlight,
+    .day-task-item.task-restored-highlight {
         animation: none !important;
     }
 }

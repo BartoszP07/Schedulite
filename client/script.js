@@ -40,6 +40,7 @@ const weekPlannerApi = initWeekPlanner({
 
 const dayTasksApi = initDayTasks({
     utils,
+    deleteFeedback: deleteFeedbackApi,
     onLeaveSchedulerTab: () => tasksApi.closeMobileTaskSheet()
 });
 

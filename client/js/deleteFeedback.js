@@ -17,6 +17,8 @@
         // Delete confirmation warning modal elements
         const confirmBackdrop = document.getElementById("delete-confirm-backdrop");
         const confirmModal = document.getElementById("delete-confirm-modal");
+        const confirmTitleEl = document.getElementById("delete-confirm-title");
+        const confirmMessageEl = document.getElementById("delete-confirm-message");
         const confirmCloseBtn = document.getElementById("close-delete-confirm-btn");
         const confirmCancelBtn = document.getElementById("delete-confirm-cancel-btn");
         const confirmConfirmBtn = document.getElementById("delete-confirm-confirm-btn");
@@ -66,31 +68,62 @@
             );
         }
 
-        function populatePreview(taskData) {
-            const title = taskData?.title || "Untitled Task";
-            const deadline = taskData?.deadline || "";
-            const timeWindow = formatTimeWindow(taskData?.start_time, taskData?.duration);
-            const priority = taskData?.priority || "Low";
-            const colour = taskData?.colour || DEFAULT_TASK_COLOUR;
+        function populatePreview(itemData) {
+            const title = itemData?.title || "Untitled Task";
+            const deadline = itemData?.deadline || "";
+            const timeWindow = formatTimeWindow(itemData?.start_time, itemData?.duration);
+            const priority = itemData?.priority || "Low";
+            const colour = itemData?.colour || DEFAULT_TASK_COLOUR;
+
+            const heading = itemData?.heading || "Delete this event?";
+            const warningMessage = itemData?.warningMessage || "This will remove the event from Schedulite and its linked Google Calendar entry. You'll have 5 seconds to undo after deleting.";
+            const cancelLabel = itemData?.cancelLabel || "Keep Event";
+            const confirmLabel = itemData?.confirmLabel || "Delete Event";
+
+            if (confirmTitleEl) {
+                confirmTitleEl.textContent = heading;
+            }
+
+            if (confirmMessageEl) {
+                confirmMessageEl.textContent = warningMessage;
+            }
+
+            if (confirmCancelBtn) {
+                confirmCancelBtn.textContent = cancelLabel;
+            }
+
+            if (confirmConfirmBtn) {
+                confirmConfirmBtn.textContent = confirmLabel;
+            }
 
             if (previewTitleEl) {
                 previewTitleEl.textContent = title;
             }
 
             if (previewMetaEl) {
-                const metaParts = [];
-                if (deadline) {
-                    metaParts.push(deadline);
+                if (typeof itemData?.metaText === "string") {
+                    previewMetaEl.textContent = itemData.metaText;
+                } else {
+                    const metaParts = [];
+                    if (deadline) {
+                        metaParts.push(deadline);
+                    }
+                    if (timeWindow && timeWindow !== "--:--") {
+                        metaParts.push(timeWindow);
+                    }
+                    previewMetaEl.textContent = metaParts.join(" · ") || "No date or time set";
                 }
-                if (timeWindow && timeWindow !== "--:--") {
-                    metaParts.push(timeWindow);
-                }
-                previewMetaEl.textContent = metaParts.join(" · ") || "No date or time set";
             }
 
             if (previewPriorityEl) {
-                previewPriorityEl.className = `priority-text ${getPriorityClass(priority)}`;
-                previewPriorityEl.textContent = priority;
+                if (itemData?.badgeLabel) {
+                    const badgeClass = itemData.badgeClass || "neutral-badge";
+                    previewPriorityEl.className = `priority-text ${badgeClass}`;
+                    previewPriorityEl.textContent = itemData.badgeLabel;
+                } else {
+                    previewPriorityEl.className = `priority-text ${getPriorityClass(priority)}`;
+                    previewPriorityEl.textContent = priority;
+                }
             }
 
             if (previewCard) {

@@ -2,6 +2,7 @@
 require("dotenv").config();
 
 const express = require("express");
+const path = require("path");
 
 const {
     db,
@@ -80,7 +81,14 @@ initDatabase({
 
 // Create Express app and mount middleware + route modules
 const app = express();
-app.use(express.static("client"));
+app.use(express.static("client", {
+    setHeaders: (res, filePath) => {
+        const ext = path.extname(filePath).toLowerCase();
+        if (ext === ".html" || ext === ".js" || ext === ".css") {
+            res.setHeader("Cache-Control", "no-store");
+        }
+    }
+}));
 app.use(express.json());
 
 app.use(tasksRouter);

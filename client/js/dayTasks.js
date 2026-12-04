@@ -6,8 +6,8 @@
         root.ScheduliteModules.dayTasks = factory();
     }
 })(typeof window !== "undefined" ? window : globalThis, function () {
-    function initDayTasks({ utils, onLeaveSchedulerTab }) {
-        const { isTestEnv, buildColourSwatches } = utils;
+    function initDayTasks({ utils, onLeaveSchedulerTab, deleteFeedback }) {
+        const { isTestEnv, DEFAULT_TASK_COLOUR, buildColourSwatches } = utils;
 
         // Tab Navigation
         const appTabsNav = document.getElementById("app-tabs");
@@ -63,6 +63,7 @@
         const clearCompletedDayTasksBtn = document.getElementById("clear-completed-day-tasks-btn");
 
         let dayTasksState = [];
+        const pendingDeletedDayTaskIds = new Set();
 
         function sortDayTasksList(items) {
             return [...items].sort((a, b) => {
@@ -100,7 +101,10 @@
             try {
                 const res = await fetch("/api/day-tasks");
                 if (!res.ok) throw new Error("Failed to fetch day tasks");
-                dayTasksState = await res.json();
+                const items = await res.json();
+                dayTasksState = Array.isArray(items)
+                    ? items.filter((item) => !pendingDeletedDayTaskIds.has(String(item.id)))
+                    : [];
                 renderDayTasks();
             } catch (err) {
                 console.error("Error loading day tasks:", err);
@@ -159,24 +163,201 @@
             }
         }
 
-        async function deleteDayTask(id) {
-            try {
-                const res = await fetch(`/api/day-tasks/${encodeURIComponent(id)}`, { method: "DELETE" });
-                if (!res.ok) throw new Error("Failed to delete day task");
-                await loadDayTasksFromServer();
-            } catch (err) {
-                console.error("Error deleting day task:", err);
+        function highlightRestoredDayTasks(ids) {
+            if (isTestEnv || !dayTaskListEl || !Array.isArray(ids) || ids.length === 0) {
+                return;
+            }
+            ids.forEach((taskId) => {
+                const itemEl = dayTaskListEl.querySelector(`.day-task-item[data-day-task-id="${CSS.escape ? CSS.escape(String(taskId)) : String(taskId)}"]`);
+                if (!itemEl) return;
+                itemEl.classList.remove("task-restored-highlight");
+                void itemEl.offsetWidth;
+                itemEl.classList.add("task-restored-highlight");
+                setTimeout(() => {
+                    itemEl.classList.remove("task-restored-highlight");
+                }, 650);
+            });
+        }
+
+        async function deleteDayTaskFromServer(id, options = {}) {
+            const fetchOptions = {
+                method: "DELETE"
+            };
+            if (options.keepalive) {
+                fetchOptions.keepalive = true;
+            }
+
+            const res = await fetch(`/api/day-tasks/${encodeURIComponent(id)}`, fetchOptions);
+            if (!res.ok) {
+                throw new Error("Failed to delete day task");
             }
         }
 
-        async function clearCompletedDayTasks() {
-            try {
-                const res = await fetch("/api/day-tasks/completed", { method: "DELETE" });
-                if (!res.ok) throw new Error("Failed to clear completed day tasks");
-                await loadDayTasksFromServer();
-            } catch (err) {
-                console.error("Error clearing completed day tasks:", err);
+        async function deleteDayTask(id, triggerButton = null) {
+            if (deleteFeedback && deleteFeedback.isConfirmModalOpen()) {
+                return;
             }
+
+            const task = dayTasksState.find((t) => String(t.id) === String(id));
+            if (!task) {
+                if (!deleteFeedback) {
+                    try {
+                        await deleteDayTaskFromServer(id);
+                        await loadDayTasksFromServer();
+                    } catch (err) {
+                        console.error("Error deleting day task:", err);
+                    }
+                }
+                return;
+            }
+
+            const taskSnapshot = { ...task };
+            const taskIdKey = String(taskSnapshot.id);
+
+            if (!deleteFeedback) {
+                try {
+                    await deleteDayTaskFromServer(id);
+                    await loadDayTasksFromServer();
+                } catch (err) {
+                    console.error("Error deleting day task:", err);
+                }
+                return;
+            }
+
+            const confirmed = await deleteFeedback.openDeleteConfirmModal({
+                title: taskSnapshot.title,
+                colour: taskSnapshot.colour || DEFAULT_TASK_COLOUR,
+                heading: "Delete this task?",
+                warningMessage: "This will remove the task from your Tasks checklist. You'll have 5 seconds to undo after deleting.",
+                cancelLabel: "Keep Task",
+                confirmLabel: "Delete Task",
+                metaText: taskSnapshot.description || (taskSnapshot.completed ? "Completed task" : "Checklist task"),
+                badgeLabel: taskSnapshot.pinned ? "Pinned" : (taskSnapshot.completed ? "Done" : "To do"),
+                badgeClass: taskSnapshot.pinned ? "pinned-badge" : (taskSnapshot.completed ? "low-priority" : "neutral-badge")
+            }, triggerButton);
+
+            if (!confirmed) {
+                return;
+            }
+
+            pendingDeletedDayTaskIds.add(taskIdKey);
+            dayTasksState = dayTasksState.filter((t) => String(t.id) !== taskIdKey);
+            renderDayTasks();
+
+            deleteFeedback.showUndoToast({
+                message: `Deleted "${taskSnapshot.title}"`,
+                colour: taskSnapshot.colour || DEFAULT_TASK_COLOUR,
+                durationMs: 5000,
+                onUndo: () => {
+                    pendingDeletedDayTaskIds.delete(taskIdKey);
+                    const alreadyPresent = dayTasksState.some((t) => String(t.id) === taskIdKey);
+                    if (!alreadyPresent) {
+                        dayTasksState = [...dayTasksState, taskSnapshot];
+                    }
+                    renderDayTasks();
+                    highlightRestoredDayTasks([taskSnapshot.id]);
+                },
+                onCommit: async ({ useKeepalive = false } = {}) => {
+                    pendingDeletedDayTaskIds.delete(taskIdKey);
+                    try {
+                        await deleteDayTaskFromServer(taskSnapshot.id, { keepalive: Boolean(useKeepalive) });
+                    } catch (err) {
+                        console.error("Error deleting day task:", err);
+                        if (!useKeepalive) {
+                            const alreadyPresent = dayTasksState.some((t) => String(t.id) === taskIdKey);
+                            if (!alreadyPresent) {
+                                dayTasksState = [...dayTasksState, taskSnapshot];
+                            }
+                            renderDayTasks();
+                        }
+                    }
+                }
+            });
+        }
+
+        async function clearCompletedDayTasks(triggerButton = null) {
+            const completedTasks = dayTasksState
+                .filter((t) => Boolean(t.completed))
+                .map((t) => ({ ...t }));
+
+            if (completedTasks.length === 0) {
+                return;
+            }
+
+            if (!deleteFeedback) {
+                try {
+                    const res = await fetch("/api/day-tasks/completed", { method: "DELETE" });
+                    if (!res.ok) throw new Error("Failed to clear completed day tasks");
+                    await loadDayTasksFromServer();
+                } catch (err) {
+                    console.error("Error clearing completed day tasks:", err);
+                }
+                return;
+            }
+
+            if (deleteFeedback.isConfirmModalOpen()) {
+                return;
+            }
+
+            const count = completedTasks.length;
+            const previewTitles = completedTasks.map((t) => t.title).slice(0, 3).join(", ");
+            const overflowSuffix = count > 3 ? ` +${count - 3} more` : "";
+            const firstColour = completedTasks[0].colour || DEFAULT_TASK_COLOUR;
+
+            const confirmed = await deleteFeedback.openDeleteConfirmModal({
+                title: count === 1 ? completedTasks[0].title : `${count} completed tasks`,
+                colour: firstColour,
+                heading: count === 1 ? "Clear 1 ticked task?" : `Clear ${count} ticked tasks?`,
+                warningMessage: "This will clear the ticked tasks from your checklist. You'll have 5 seconds to undo after clearing.",
+                cancelLabel: "Keep Tasks",
+                confirmLabel: "Clear Tasks",
+                metaText: `${previewTitles}${overflowSuffix}`,
+                badgeLabel: "Done",
+                badgeClass: "low-priority"
+            }, triggerButton);
+
+            if (!confirmed) {
+                return;
+            }
+
+            const clearedIds = new Set(completedTasks.map((t) => String(t.id)));
+            clearedIds.forEach((taskIdKey) => pendingDeletedDayTaskIds.add(taskIdKey));
+            dayTasksState = dayTasksState.filter((t) => !clearedIds.has(String(t.id)));
+            renderDayTasks();
+
+            deleteFeedback.showUndoToast({
+                message: count === 1 ? `Cleared "${completedTasks[0].title}"` : `Cleared ${count} ticked tasks`,
+                colour: firstColour,
+                durationMs: 5000,
+                onUndo: () => {
+                    clearedIds.forEach((taskIdKey) => pendingDeletedDayTaskIds.delete(taskIdKey));
+                    const existingIds = new Set(dayTasksState.map((t) => String(t.id)));
+                    const restored = completedTasks.filter((t) => !existingIds.has(String(t.id)));
+                    dayTasksState = [...dayTasksState, ...restored];
+                    renderDayTasks();
+                    highlightRestoredDayTasks(restored.map((t) => t.id));
+                },
+                onCommit: async ({ useKeepalive = false } = {}) => {
+                    clearedIds.forEach((taskIdKey) => pendingDeletedDayTaskIds.delete(taskIdKey));
+                    const failedSnapshots = [];
+
+                    for (const snapshot of completedTasks) {
+                        try {
+                            await deleteDayTaskFromServer(snapshot.id, { keepalive: Boolean(useKeepalive) });
+                        } catch (err) {
+                            console.error("Error clearing completed day task:", err);
+                            failedSnapshots.push(snapshot);
+                        }
+                    }
+
+                    if (failedSnapshots.length > 0 && !useKeepalive) {
+                        const existingIds = new Set(dayTasksState.map((t) => String(t.id)));
+                        const toRestore = failedSnapshots.filter((t) => !existingIds.has(String(t.id)));
+                        dayTasksState = [...dayTasksState, ...toRestore];
+                        renderDayTasks();
+                    }
+                }
+            });
         }
 
         function enterDayTaskEditMode(li, task) {
@@ -330,7 +511,7 @@
                 deleteBtn.type = "button";
                 deleteBtn.className = "ammend-task-btn delete day-delete-btn";
                 deleteBtn.textContent = "Delete";
-                deleteBtn.addEventListener("click", () => deleteDayTask(task.id));
+                deleteBtn.addEventListener("click", () => deleteDayTask(task.id, deleteBtn));
 
                 actionsDiv.appendChild(pinBtn);
                 actionsDiv.appendChild(editBtn);
@@ -379,7 +560,7 @@
         }
 
         if (clearCompletedDayTasksBtn) {
-            clearCompletedDayTasksBtn.addEventListener("click", clearCompletedDayTasks);
+            clearCompletedDayTasksBtn.addEventListener("click", () => clearCompletedDayTasks(clearCompletedDayTasksBtn));
         }
 
         updateDayTasksSummary();

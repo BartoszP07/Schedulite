@@ -746,6 +746,95 @@ describe("Schedulite Frontend — UI, Validation, Sorting & Edit Tests", () => {
             expect(global.fetch).toHaveBeenCalledTimes(1);
             expect(global.fetch).toHaveBeenCalledWith("/api/delete-task/303", { method: "DELETE" });
         });
+
+        test("deleting a Day Task opens the task warning modal, supports Undo, and delays DELETE by 5 seconds", async () => {
+            clientModule.switchAppTab("day-tasks");
+            clientModule.setDayTasksState([
+                { id: 501, title: "Buy milk", description: "Whole milk", completed: false, pinned: true, colour: "#33b679" },
+                { id: 502, title: "Read notes", description: "", completed: false, pinned: false, colour: "" }
+            ]);
+
+            const firstItem = document.querySelector('#day-task-list .day-task-item[data-day-task-id="501"]');
+            firstItem.querySelector(".day-delete-btn").click();
+
+            const backdrop = document.getElementById("delete-confirm-backdrop");
+            expect(backdrop.classList.contains("open")).toBe(true);
+            expect(document.getElementById("delete-confirm-title").textContent).toBe("Delete this task?");
+            expect(document.getElementById("delete-confirm-confirm-btn").textContent).toBe("Delete Task");
+            expect(document.getElementById("delete-confirm-event-title").textContent).toBe("Buy milk");
+            expect(document.getElementById("delete-confirm-event-meta").textContent).toBe("Whole milk");
+            expect(document.getElementById("delete-confirm-event-priority").textContent).toBe("Pinned");
+            expect(global.fetch).not.toHaveBeenCalled();
+
+            // Cancel preserves task
+            document.getElementById("delete-confirm-cancel-btn").click();
+            await flushMicrotasks();
+            expect(backdrop.classList.contains("open")).toBe(false);
+            expect(document.querySelectorAll("#day-task-list .day-task-item")).toHaveLength(2);
+
+            // Confirm deletion -> removes from list, shows Undo toast
+            firstItem.querySelector(".day-delete-btn").click();
+            document.getElementById("delete-confirm-confirm-btn").click();
+            await flushMicrotasks();
+
+            expect(document.querySelectorAll("#day-task-list .day-task-item")).toHaveLength(1);
+            expect(document.getElementById("undo-toast").classList.contains("hidden-btn")).toBe(false);
+            expect(document.getElementById("undo-toast-text").textContent).toBe('Deleted "Buy milk"');
+            expect(global.fetch).not.toHaveBeenCalled();
+
+            // Click Undo -> restores pinned task with 0 DELETE calls
+            document.getElementById("undo-toast-btn").click();
+            await flushMicrotasks();
+
+            expect(document.querySelectorAll("#day-task-list .day-task-item")).toHaveLength(2);
+            expect(document.querySelectorAll("#day-task-list .day-task-item")[0].dataset.dayTaskId).toBe("501");
+
+            jest.advanceTimersByTime(6000);
+            await flushMicrotasks();
+            expect(global.fetch).not.toHaveBeenCalled();
+
+            // Delete again and let 5s expire -> commits DELETE /api/day-tasks/501
+            document.querySelector('#day-task-list .day-task-item[data-day-task-id="501"] .day-delete-btn').click();
+            document.getElementById("delete-confirm-confirm-btn").click();
+            await flushMicrotasks();
+
+            jest.advanceTimersByTime(5000);
+            await flushMicrotasks();
+            expect(global.fetch).toHaveBeenCalledTimes(1);
+            expect(global.fetch).toHaveBeenCalledWith("/api/day-tasks/501", { method: "DELETE" });
+        });
+
+        test("clearing ticked Day Tasks opens confirmation modal and supports 5-second Undo", async () => {
+            clientModule.switchAppTab("day-tasks");
+            clientModule.setDayTasksState([
+                { id: 601, title: "Done one", description: "", completed: true, pinned: false, colour: "#4285f4" },
+                { id: 602, title: "Done two", description: "", completed: true, pinned: false, colour: "#0b8043" },
+                { id: 603, title: "Still active", description: "", completed: false, pinned: false, colour: "" }
+            ]);
+
+            const clearBtn = document.getElementById("clear-completed-day-tasks-btn");
+            clearBtn.click();
+
+            expect(document.getElementById("delete-confirm-backdrop").classList.contains("open")).toBe(true);
+            expect(document.getElementById("delete-confirm-title").textContent).toBe("Clear 2 ticked tasks?");
+            expect(document.getElementById("delete-confirm-confirm-btn").textContent).toBe("Clear Tasks");
+
+            document.getElementById("delete-confirm-confirm-btn").click();
+            await flushMicrotasks();
+
+            expect(document.querySelectorAll("#day-task-list .day-task-item")).toHaveLength(1);
+            expect(document.getElementById("undo-toast").classList.contains("hidden-btn")).toBe(false);
+            expect(document.getElementById("undo-toast-text").textContent).toBe("Cleared 2 ticked tasks");
+            expect(global.fetch).not.toHaveBeenCalled();
+
+            document.getElementById("undo-toast-btn").click();
+            await flushMicrotasks();
+
+            expect(document.querySelectorAll("#day-task-list .day-task-item")).toHaveLength(3);
+            jest.advanceTimersByTime(6000);
+            await flushMicrotasks();
+            expect(global.fetch).not.toHaveBeenCalled();
+        });
     });
 });
 

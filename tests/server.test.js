@@ -1227,5 +1227,22 @@ describe("Schedulite Server — Unit & API Tests", () => {
             expect(getVoiceStatus()).toHaveProperty("ttsProvider");
         });
     });
+
+    describe("Static Asset Cache Headers", () => {
+        test("serves HTML, CSS, and JS files with Cache-Control: no-store", async () => {
+            const indexRes = await requestApp(server, "GET", "/");
+            const cssRes = await requestApp(server, "GET", "/style.css");
+            const jsRes = await requestApp(server, "GET", "/js/tasks.js");
+
+            expect(indexRes.status).toBe(200);
+            expect(indexRes.headers["cache-control"]).toBe("no-store");
+
+            expect(cssRes.status).toBe(200);
+            expect(cssRes.headers["cache-control"]).toBe("no-store");
+
+            expect(jsRes.status).toBe(200);
+            expect(jsRes.headers["cache-control"]).toBe("no-store");
+        });
+    });
 });
 
